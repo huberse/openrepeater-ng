@@ -160,13 +160,32 @@ function set_mixer {
 	fi
 }
 
+# Only allow paths below a given directory (resolves .. and symlinks).
+# Usage: require_path_under <path> <allowed_dir>
+function require_path_under {
+	local real
+	real="$(realpath -m -- "$1" 2>/dev/null)" || { echo "INVALID PATH"; exit 1; }
+	case "$real" in
+		"$2"/*) ;;
+		*) echo "INVALID PATH"; exit 1;;
+	esac
+}
+
 function alsamixer_backup {
+	require_path_under "$1" "/var/www/openrepeater/backup"
+	[ -L "$1" ] && { echo "INVALID PATH"; exit 1; }
 	alsactl --file "$1" store
 	chown www-data:www-data "$1"
 }
 
 function alsamixer_restore {
+	require_path_under "$1" "/var/www/openrepeater/backup"
 	alsactl --file "$1" restore
+}
+
+# Save current mixer levels as boot default (restored by alsa-restore.service)
+function alsamixer_store {
+	alsactl store && echo "OK"
 }
 
 
@@ -250,6 +269,7 @@ function info_os {
 
 ### SVXLINK PTY FUNCTIONS ###
 function set_pty {
+	require_path_under "$1" "/usr/share/svxlink/orp_pty"
 	if [ ! -d "$1" ] 
 	then
 		mkdir -p "$1"
@@ -258,6 +278,12 @@ function set_pty {
 }
 
 function send_pty {
+	# The PTY path is a symlink created by SVXLink that points to /dev/pts/N.
+	require_path_under "$(dirname -- "$1")/." "/usr/share/svxlink/orp_pty"
+	local target
+	target="$(realpath -e -- "$1" 2>/dev/null)"
+	[[ "$target" == /dev/pts/* ]] && [ -c "$target" ] || { echo "INVALID PTY"; exit 1; }
+	[[ "$2" =~ ^[0-9A-Da-d*#]+$ ]] || { echo "INVALID DTMF"; exit 1; }
 	echo "$2" > "$1"
 	echo "true"
 }
@@ -372,7 +398,8 @@ while :; do
         alsa)
 			if [ "$2" == "backup" ]; then alsamixer_backup "$3"
 			elif [ "$2" == "restore" ]; then alsamixer_restore "$3"
-			else echo "INVALID OPTION"; echo "USAGE: orp_helper alsa (backup|restore) [path]"
+			elif [ "$2" == "store" ]; then alsamixer_store
+			else echo "INVALID OPTION"; echo "USAGE: orp_helper alsa (backup|restore|store) [path]"
 			fi
 			exit;;
         network)

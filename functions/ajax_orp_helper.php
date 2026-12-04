@@ -27,7 +27,8 @@ if(isset($_POST)==true && empty($_POST)==false) {
 		$logicPath = $_POST['logicPath'];
 		$dtmfString = $_POST['dtmfString'];
 
-		$results = shell_exec('sudo /usr/sbin/orp_helper pty send "'.$logicPath.'" "'.$dtmfString.'"');
+		if (!preg_match('/^[0-9A-Da-d*#]{1,64}$/', $dtmfString)) { echo json_encode(['status'=>'false']); exit; }
+		$results = shell_exec('sudo /usr/sbin/orp_helper pty send ' . escapeshellarg($logicPath) . ' ' . escapeshellarg($dtmfString));
 
 		if ($results) { echo json_encode(['status'=>'true']); } else { echo json_encode(['status'=>'false']); }		
 	}

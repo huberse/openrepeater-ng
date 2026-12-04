@@ -1,0 +1,92 @@
+/* Live Dashboard */
+
+.live-tiles .x_panel { min-height: 150px; }
+.live-tile-label {
+	font-size: 12px;
+	text-transform: uppercase;
+	letter-spacing: .05em;
+	color: #73879c;
+	margin-bottom: 8px;
+}
+.live-tile-value { font-size: 20px; margin-bottom: 12px; }
+.live-tile-value .label { font-size: 16px; padding: .3em .7em; }
+.live-tile-actions .btn { margin-top: 2px; }
+
+/* RX / TX lamps */
+.live-lamps { display: flex; flex-direction: column; gap: 6px; }
+.live-lamp {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 8px;
+	border-radius: 4px;
+	background: #f5f7fa;
+	border: 1px solid #e6e9ed;
+	transition: background .15s, border-color .15s;
+}
+.live-dot {
+	width: 14px; height: 14px;
+	border-radius: 50%;
+	background: #c9d1d9;
+	flex: 0 0 14px;
+	box-shadow: inset 0 1px 2px rgba(0,0,0,.2);
+}
+.live-lamp-name { flex: 1 1 auto; font-weight: 600; color: #34495e; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-lamp-state { font-size: 12px; color: #73879c; white-space: nowrap; }
+.live-lamp-timer { font-variant-numeric: tabular-nums; font-size: 12px; min-width: 34px; text-align: right; color: #73879c; }
+
+.live-lamp.rx.active { background: #e8f8f2; border-color: #26b99a; }
+.live-lamp.rx.active .live-dot { background: #26b99a; box-shadow: 0 0 8px #26b99a; }
+.live-lamp.rx.active .live-lamp-state { color: #1a8a72; font-weight: 600; }
+
+.live-lamp.tx.active { background: #fdecea; border-color: #e74c3c; }
+.live-lamp.tx.active .live-dot { background: #e74c3c; box-shadow: 0 0 8px #e74c3c; animation: live-pulse 1s infinite; }
+.live-lamp.tx.active .live-lamp-state { color: #c0392b; font-weight: 700; }
+
+@keyframes live-pulse { 50% { opacity: .55; } }
+
+/* key/value rows */
+.live-kv { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px dotted #e6e9ed; }
+.live-kv:last-child { border-bottom: 0; }
+.live-kv span { color: #73879c; }
+.live-kv strong { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 65%; }
+
+.live-bar-label { display: flex; justify-content: space-between; margin-top: 8px; font-size: 12px; color: #73879c; }
+.progress.progress-sm { height: 8px; margin-bottom: 4px; }
+
+/* Live log */
+.live-log-tools { display: flex; align-items: center; gap: 6px; }
+.live-check { font-weight: normal; margin: 0 6px 0 0; }
+.live-log {
+	height: 480px;
+	overflow-y: auto;
+	background: #1e2a36;
+	color: #c8d3de;
+	font-family: Menlo, Consolas, "DejaVu Sans Mono", monospace;
+	font-size: 12px;
+	line-height: 1.5;
+	padding: 8px 10px;
+	border-radius: 4px;
+}
+.live-line { white-space: pre-wrap; word-break: break-word; }
+.live-ts { color: #6c7f91; margin-right: 8px; }
+.live-log.events-only .live-line:not(.ev) { display: none; }
+
+.ev-rx .live-msg { color: #4fd1a5; }
+.ev-tx .live-msg { color: #ff7b6b; font-weight: 600; }
+.ev-module .live-msg, .ev-logic .live-msg { color: #f6c86e; }
+.ev-echolink .live-msg, .ev-reflector .live-msg { color: #7cb7ff; }
+.ev-dtmf .live-msg { color: #d6a8ff; }
+.ev-error .live-msg { color: #ff5c5c; font-weight: 700; }
+.ev-warning .live-msg { color: #ffb347; }
+.ev-startup .live-msg { color: #9aa9b7; font-style: italic; }
+
+/* Last heard */
+.live-heard { margin-bottom: 0; font-size: 13px; }
+.live-heard td { vertical-align: middle !important; }
+.live-heard-active td { background: #f0faf7; }
+
+@media (max-width: 767px) {
+	.live-log { height: 320px; }
+	.live-tiles .x_panel { min-height: 0; }
+}

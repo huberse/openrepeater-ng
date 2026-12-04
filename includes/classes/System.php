@@ -6,7 +6,9 @@
 class System {
 
 	public function orp_helper_call($section, $subfunc) {
-		return shell_exec( "sudo orp_helper " . trim($section) . " " . trim($subfunc) );
+		// $subfunc may carry extra arguments separated by spaces (e.g. "channels_in 1").
+		$args = array_merge([trim($section)], preg_split('/\s+/', trim($subfunc)));
+		return shell_exec( "sudo /usr/sbin/orp_helper " . implode(' ', array_map('escapeshellarg', $args)) );
 	}
 
 	###############################################

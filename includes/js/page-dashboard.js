@@ -1,423 +1,415 @@
+/*
+ * Live Dashboard
+ *
+ * Polls /functions/ajax_live.php for new SVXLink log lines and derives the
+ * repeater state (squelch, PTT, modules, EchoLink, reflector) from them.
+ */
+
+var liveAjax = '/functions/ajax_live.php';
+var liveSvcAjax = '/functions/ajax_system.php';
+
+var live = {
+	offset: -1,
+	inode: 0,
+	paused: false,
+	pending: [],          // lines received while paused
+	pollMs: 1000,
+	failCount: 0,
+	maxLogLines: 500,
+	rx: {},               // name -> {open, since, info}
+	tx: {},               // name -> {on, since}
+	repeaterUp: {},       // logic -> bool
+	modules: {},          // logic -> module name
+	echolink: {},         // callsign -> state
+	tg: null,
+	heard: [],            // [{time, who, source, start, end}]
+	talkers: {},          // TG talker callsign -> start
+	timers: {}
+};
+
 $(function() {
-	// Initial data load
-	updateSVXLink();
-	updateMemory();
-	updateDisk();
-	updateSystemStatic();
-	updateSystemDynamic();
+	Object.keys(liveRadios.rx || {}).forEach(function(n) { live.rx[n] = { open: false, since: null }; });
+	Object.keys(liveRadios.tx || {}).forEach(function(n) { live.tx[n] = { on: false, since: null }; });
+	renderLamps();
 
-	// Begin update cycle
-		updateTimeInterval = setInterval(updateTime, 1000);
-		updateInfoInterval = setInterval(refreshData, 15000); // Every 15 seconds
-		updateSVXLinkInterval = setInterval(updateSVXLink, 60000); // Every 1 minute
-	
-	// Timeout Functions
-	timoutMinutes = 10;
+	pollLog();
+	pollService();
+	pollStats();
+	setInterval(pollService, 5000);
+	setInterval(pollStats, 10000);
+	setInterval(renderTimers, 1000);
 
-	setTimeout(() => { 
-		clearInterval(updateTimeInterval); 
-		clearInterval(updateInfoInterval); 
-		clearInterval(updateSVXLinkInterval ); 
-	}, timoutMinutes * 60000); // Timeout after number of minutes X millisections per minute;
+	$('#livePause').on('click', function() {
+		live.paused = !live.paused;
+		$(this).toggleClass('btn-warning', live.paused)
+			.html(live.paused ? '<i class="fa fa-play"></i> ' + liveText.paused : '<i class="fa fa-pause"></i> ' + liveText.pause);
+		if (!live.paused) {
+			live.pending.forEach(function(l) { appendLogLine(l); });
+			live.pending = [];
+			scrollLog();
+		}
+	});
+	$('#liveClear').on('click', function() { $('#liveLog').empty(); });
+	$('#liveEventsOnly').on('change', function() {
+		$('#liveLog').toggleClass('events-only', this.checked);
+		scrollLog();
+	});
 
-	setTimeout(() => { 
-		alert('You\'ve been on this page too long. To reduce demand on the system, auto updating of information has stopped. To start auto updating again, please reload this page.'); 
-	}, timoutMinutes * 60000 + 10000); // Timeout after number of minutes X millisections per minute + delay for alert;
+	$('.live-svc').on('click', function() {
+		var op = $(this).data('op');
+		if (op === 'stop' && !confirm(liveText.svcConfirmStop)) { return; }
+		$('.live-svc').prop('disabled', true);
+		$('#liveService').attr('class', 'label label-default').text('…');
+		$.post(liveSvcAjax, { post_service: 'svxlink', post_option: op })
+			.always(function() {
+				$('.live-svc').prop('disabled', false);
+				setTimeout(pollService, 500);
+			});
+	});
+
+	// Stop polling while the tab is hidden, resume when visible again.
+	document.addEventListener('visibilitychange', function() {
+		if (!document.hidden) { pollLog(); pollService(); pollStats(); }
+	});
 });
 
 
-
 /*****************************************************************************/
-/* TIME FUNCTIONS */
+/* POLLING */
 
-var startTime = 0;
+var livePollTimer = null;
 
-function updateTime(){
-	if ( $( '#cur_time' ).length ) {
-		// Time section loaded...update values
-		startTime.setSeconds(startTime.getSeconds() + 1);
-		$('#cur_date').html($.datepicker.formatDate('dd M yy', startTime));
-		$('#cur_time').html( formatTime(startTime) );
-	}
-}
-
-function formatTime(unixTimestamp){
-    var dt = new Date(unixTimestamp * 1);
-
-    var hours = dt.getHours();
-    var minutes = dt.getMinutes();
-    var seconds = dt.getSeconds();
-
-    // prepend the zero here when needed
-    if (hours < 10) 
-     hours = '0' + hours;
-
-    if (minutes < 10) 
-     minutes = '0' + minutes;
-
-    if (seconds < 10) 
-     seconds = '0' + seconds;
-
-    return hours + ":" + minutes + ":" + seconds;
-}
-
-
-
-/*****************************************************************************/
-/* UPDATE SECTION FUNCTIONS */
-
-function refreshData() {
-		updateSystemDynamic();
-		updateMemory();
-
-	// Wait for intial data to load before allowing updates. 
-/*
-	if ( $( '#cur_time' ).length ) {
-		updateSystemDynamic();
-		updateMemory();
-	}
-*/
-}
-
-
-var ajax_handler_path = "/functions/ajax_system.php";
-
-function updateSystemStatic(){
-	var xmlhttp = new XMLHttpRequest();
-	xmlhttp.onreadystatechange = function() {
-		if (this.readyState == 4 && this.status == 200) {
-		    var sysStatic = JSON.parse(this.responseText);
- 	 		startTime = new Date(sysStatic.datetime);
-console.log('SYSTEM STATTIC: ' + this.responseText);
-$( '#sysStatic' ).html(this.responseText);
-//  	 		$('#system_static').html( sysStatic_structure(sysStatic) ); 	 		
-		}
-	};
-	xmlhttp.open("GET", ajax_handler_path + "?update=systemStatic", true);
-	xmlhttp.send();
-}
-
-function updateSystemDynamic(){
-	var xmlhttp = new XMLHttpRequest();
-	xmlhttp.onreadystatechange = function() {
-		if (this.readyState == 4 && this.status == 200) {
-		    var sysDynamic = JSON.parse(this.responseText);
-console.log('SYSTEM INFO: ' + this.responseText);
-$( '#sysDynamic' ).html(this.responseText);
-/*
-			if ( $( '#cpu_speed' ).length ) {
-				// Dynamic system section loaded...update values
-	 	 		$('#cpu_speed').html(sysDynamic.cpu_speed);
-		 		$('#cpu_load').html(sysDynamic.cpu_load);
-		 		$('#bar5').width( sysDynamic.cpu_load );	
-		 		$('#cpuTempBoth').html(sysDynamic.cpuTempBoth);
-		 		$('#uptime').html(sysDynamic.uptime);
-
+function pollLog() {
+	clearTimeout(livePollTimer);
+	if (document.hidden) { return; }
+	$.getJSON(liveAjax, { log: 1, offset: live.offset, inode: live.inode })
+		.done(function(res) {
+			if (res.login === 'timeout') { window.location = '/index.php'; return; }
+			live.failCount = 0;
+			var log = res.log;
+			if (!log.available) {
+				$('#liveNoLog').show();
 			} else {
-				// Dynamic system section not loaded yet...load it
-	 	 		$('#system_dynamic').html( sysDynamic_structure(sysDynamic) );
- 	 		}
-*/
-		}
-	};
-	xmlhttp.open("GET", ajax_handler_path + "?update=systemDynamic", true);
-	xmlhttp.send();
-}
-
-function updateSVXLink(){
-	var xmlhttp = new XMLHttpRequest();
-	xmlhttp.onreadystatechange = function() {
-		if (this.readyState == 4 && this.status == 200) {
-		    var status = JSON.parse(this.responseText);
-console.log('SVXLINK INFO: ' + status);
-$( '#svxlinkInfo' ).html(status);
-//  	 		$('#svxlink_info').html( svxlink_structure(status) );
-		}
-	};
-	xmlhttp.open("GET", ajax_handler_path + "?update=svxlink", true);
-	xmlhttp.send();
-}
-
-function updateMemory(){
-	var xmlhttp = new XMLHttpRequest();
-	xmlhttp.onreadystatechange = function() {
-		if (this.readyState == 4 && this.status == 200) {
-		    var memoryInfo = JSON.parse(this.responseText);
-console.log('MEMORY: ' + this.responseText);
-$( '#memoryInfo' ).html(this.responseText);
-/*
-			if ( $( '#total_mem' ).length ) {
-				// Memory section loaded...update values
-		 		$('#used_mem').html(memoryInfo.used_mem);
-		 		$('#percent_used').html(memoryInfo.percent_used);
-		 		$('#bar1').width( memoryInfo.percent_used+'%' );
-	
-		 		$('#free_mem').html(memoryInfo.free_mem);
-		 		$('#percent_free').html(memoryInfo.percent_free);
-		 		$('#bar2').width( memoryInfo.percent_free+'%' );
-	
-		 		$('#buffer_mem').html(memoryInfo.buffer_mem);
-		 		$('#percent_buff').html(memoryInfo.percent_buff);
-		 		$('#bar3').width( memoryInfo.percent_buff+'%' );
-	
-		 		$('#cache_mem').html(memoryInfo.cache_mem);
-		 		$('#percent_cach').html(memoryInfo.percent_cach);
-		 		$('#bar4').width( memoryInfo.percent_cach+'%' );
-	 						
-			} else {
-				// Memory section not loaded yet...load it
-	 	 		$('#memory_info').html( memory_structure(memoryInfo) );				
+				$('#liveNoLog').hide();
+				var history = (live.offset < 0) || log.reset;
+				live.offset = log.offset;
+				live.inode = log.inode;
+				handleLines(log.lines, history);
 			}
-*/
-
-		}
-	};
-	xmlhttp.open("GET", ajax_handler_path + "?update=memory", true);
-	xmlhttp.send();
-}
-
-function updateDisk(){
-	var xmlhttp = new XMLHttpRequest();
-	xmlhttp.onreadystatechange = function() {
-		if (this.readyState == 4 && this.status == 200) {
-		    var diskInfo = JSON.parse(this.responseText);
-console.log('DISK INFO: ' + this.responseText);
-$( '#diskInfo' ).html(this.responseText);
-//  	 		$('#disk_info').html( disk_structure(diskInfo) );
-		}
-	};
-	xmlhttp.open("GET", ajax_handler_path + "?update=disk", true);
-	xmlhttp.send();
-}
-
-
-
-/*****************************************************************************/
-/* MISC FUNCTIONS */
-
-
-// AJAX FUNCTIONS
-var ajax_url = 'functions/ajax_system.php'; //Used by all ajax request in this script
-
-function reboot_orp_system() {
-    $.ajax({ type: 'POST', dataType: 'text', url: ajax_url, data: { post_service: 'system', post_option: 'restart' } });	   
-	clearInterval(updateTimeInterval); 
-	clearInterval(updateInfoInterval); 
-	reboot_countdown();
-}
-
-function reboot_countdown() {
-	$('#overlay').show();
-	$('#overlay .msg_1').html('Rebooting');
-
-	$('#overlay .msg_2').html('60');
-
-	var doCountdown = function() {
-		$('#overlay .msg_2').each(function() {
-			var count = parseInt($(this).html());
-			if (count !== 1) {
-				$(this).html(count - 1);
-			} else {
-				$('#overlay .msg_1').html('Please Wait...<br>Reloading Page');
-				$('#overlay .msg_2').hide();
-				window.location.reload(true);
-				clearInterval(countDownInterval);
-			}
+		})
+		.fail(function() { live.failCount++; })
+		.always(function() {
+			var delay = live.failCount ? Math.min(30000, live.pollMs * Math.pow(2, live.failCount)) : live.pollMs;
+			livePollTimer = setTimeout(pollLog, delay);
 		});
-	};
-	countDownInterval = setInterval(doCountdown, 1000);
 }
 
-
-
-function shutdown_orp_system() {
-    $.ajax({ type: 'POST', dataType: 'text', url: ajax_url, data: { post_service: 'system', post_option: 'stop' } });	   
-	clearInterval(updateTimeInterval); 
-	clearInterval(updateInfoInterval); 
-	shutdown_countdown();
+function pollService() {
+	if (document.hidden) { return; }
+	$.getJSON(liveAjax, { service: 1 }, function(res) {
+		if (!res.service) { return; }
+		var map = {
+			active: 'label-success', inactive: 'label-default', failed: 'label-danger',
+			activating: 'label-warning', deactivating: 'label-warning'
+		};
+		$('#liveService').attr('class', 'label ' + (map[res.service] || 'label-default'))
+			.text(liveText[res.service] || res.service);
+	});
 }
 
-function shutdown_countdown() {
-	$('#overlay').show();
-	$('#overlay .msg_1').html('Shutdown');
+function pollStats() {
+	if (document.hidden) { return; }
+	$.getJSON(liveAjax, { stats: 1 }, function(res) {
+		var s = res.stats;
+		if (!s) { return; }
+		$('#sysHost').text(s.hostname || '–');
+		$('#sysIp').text((s.ips && s.ips.length) ? s.ips.join(', ') : '–');
+		$('#sysUptime').text(s.uptime !== null ? formatUptime(s.uptime) : '–');
 
-	$('#overlay .msg_2').html('30');
+		if (s.cpu_temp !== null) {
+			var cls = s.cpu_temp >= 80 ? 'text-danger' : (s.cpu_temp >= 70 ? 'text-warning' : '');
+			$('#sysTemp').attr('class', cls).text(s.cpu_temp.toFixed(1) + ' °C');
+		}
+		$('#sysWifi').text(s.wifi ? (s.wifi.level + ' dBm (' + s.wifi.iface + ')') : '–');
 
-	var doCountdown = function() {
-		$('#overlay .msg_2').each(function() {
-			var count = parseInt($(this).html());
-			if (count !== 1) {
-				$(this).html(count - 1);
-			} else {
-				$('#overlay .msg_1').html('<strong>System Shutdown</strong><br><em>It is now safe to power down the controller</em>');
-				$('#overlay .msg_2').hide();
-				clearInterval(countDownInterval);
-			}
-		});
-	};
-	countDownInterval = setInterval(doCountdown, 1000);
+		if (s.load) {
+			var pct = Math.min(100, Math.round(s.load[0] * 100 / (s.cores || 1)));
+			$('#sysLoad').css('width', pct + '%').toggleClass('progress-bar-danger', pct > 85);
+			$('#sysLoadTxt').text(s.load.map(function(v) { return v.toFixed(2); }).join(' / '));
+		}
+		if (s.mem) { setBar('#sysMem', s.mem.used, s.mem.total); }
+		if (s.disk) { setBar('#sysDisk', s.disk.used, s.disk.total); }
+
+		var warn = [];
+		if (s.throttled) {
+			if (s.throttled.undervoltage_now) { warn.push(liveText.undervoltageNow); }
+			else if (s.throttled.undervoltage_since_boot) { warn.push(liveText.undervoltageBoot); }
+			if (s.throttled.throttled_now) { warn.push(liveText.throttledNow); }
+		}
+		$('#liveThrottle').toggle(warn.length > 0)
+			.html(warn.map(function(w) { return '<i class="fa fa-bolt"></i> ' + escapeHtml(w); }).join('<br>'));
+	});
 }
 
-
-
-function toggleRepeaterState() {
-	$('#rptStatus').html('<img src="theme/img/ajax-loaders/ajax-loader-1.gif">');
-	svxlink_toggle_check_status('svxlink','status');
+function setBar(sel, used, total) {
+	var pct = total ? Math.round(used * 100 / total) : 0;
+	$(sel).css('width', pct + '%').toggleClass('progress-bar-danger', pct > 90);
+	$(sel + 'Txt').text(formatBytes(used) + ' / ' + formatBytes(total) + ' (' + pct + '%)');
 }
-
-
-function svxlink_toggle_check_status(service, option) {
-    $.ajax({ async: true, type: 'POST', dataType: 'text', url: ajax_url,
-        data: { post_service: service, post_option: option },
-        success: function (status) {
-			var status = $.trim(status);
-			if(status==="active") {
-				// Shut it down
-				svxlink_toggle_state('svxlink','stop');
-			} else {
-				// Start it ups
-				svxlink_toggle_state('svxlink','start');
-			}	
-        }
-    });	   
-};
-
-
-function svxlink_toggle_state(service, option) {
-    $.ajax({ async: true, type: 'POST', dataType: 'text', url: ajax_url,
-        data: { post_service: service, post_option: option },
-        success: function (state) {
-			var state = $.trim(state);
-			if(state==="active") {
-				$( "#rptControlBtn" ).html( '<i class="icon-stop"></i> Stop Repeater' );
-				$( "#rptStatus" ).html( '<span class="label label-success">Active</span>' );
-			} else if(state==="failed") {
-				$( "#rptControlBtn" ).html( '<i class="icon-play"></i> Start Repeater' );
-				$( "#rptStatus" ).html( '<span class="label label-warning">FAILED</span> - <a href="log.php">View Log</a>' );
-			} else {
-				$( "#rptControlBtn" ).html( '<i class="icon-play"></i> Start Repeater' );
-				$( "#rptStatus" ).html( '<span class="label label">Deactivated</span>' );
-			}	
-        }
-    });	   
-};
 
 
 /*****************************************************************************/
-/* BUILD INTIAL DISPLAY FUNCTIONS */
+/* LOG PARSING */
 
-/*
-function sysStatic_structure(systemInfo){
-	var sysinfo_html = '<div class="info_label">Hostname:</div><div class="info_value" id="host">' + systemInfo.host + '</div><div class="info_clear"></div>';
-	sysinfo_html += '<div class="info_label">System Time:</div><div class="info_value"><span id="cur_date">' + systemInfo.date + '</span><br>';
-	sysinfo_html += '<span id="cur_time">' + systemInfo.time + '</span> ' + systemInfo.tz_short + '</div><div class="info_clear"></div>';
-	sysinfo_html += '<div class="info_label">Kernel:</div><div class="info_value" id="kernel">' + systemInfo.kernel + '</div><div class="info_clear"></div>';
-	sysinfo_html += '<div class="info_label">CPUs/Cores:</div><div class="info_value" id="cpu_cores">' + systemInfo.cpu_cores + '</div><div class="info_clear"></div>';
+// "Fri Dec  4 10:00:00 2026: RX_Port1: The squelch is OPEN (siglev=12)"
+var reTimestamp = /^(.*?\d{1,2}:\d{2}:\d{2}[^:]*?): (.*)$/;
 
-	return sysinfo_html;
-}
-*/
+var liveRules = [
+	{ re: /^(\S+): The squelch is (OPEN|CLOSED)(?: \((.*)\))?/, fn: function(m, t, h) { setRx(m[1], m[2] === 'OPEN', m[3], t, h); return 'rx'; } },
+	{ re: /^(\S+): Turning the transmitter (ON|OFF)/, fn: function(m, t, h) { setTx(m[1], m[2] === 'ON', t, h); return 'tx'; } },
+	{ re: /^(\S+): Activating module (\S+?)\.*$/, fn: function(m) { live.modules[m[1]] = m[2]; renderActivity(); return 'module'; } },
+	{ re: /^(\S+): Deactivating module (\S+?)\.*$/, fn: function(m) { delete live.modules[m[1]]; renderActivity(); return 'module'; } },
+	{ re: /^(\S+): (?:.*)Activating repeater/, fn: function(m) { live.repeaterUp[m[1]] = true; renderActivity(); return 'logic'; } },
+	{ re: /^(\S+): (?:.*)Deactivating repeater/, fn: function(m) { live.repeaterUp[m[1]] = false; renderActivity(); return 'logic'; } },
+	{ re: /^(\S+): digit=(\S)/, fn: function(m) { $('#liveDtmf').text(m[2]); return 'dtmf'; } },
+	{ re: /^(\S+): EchoLink QSO state changed to (\w+)/, fn: function(m, t, h) { setEcholink(m[1], m[2], t, h); return 'echolink'; } },
+	{ re: /^(\S+): Talker start on TG #(\d+): (\S+)/, fn: function(m, t, h) { talkerStart(m[3], m[2], t, h); return 'reflector'; } },
+	{ re: /^(\S+): Talker stop on TG #(\d+): (\S+)/, fn: function(m, t, h) { talkerStop(m[3], m[2], t, h); return 'reflector'; } },
+	{ re: /^(\S+): Selecting TG #(\d+)/, fn: function(m) { live.tg = m[2] === '0' ? null : m[2]; renderActivity(); return 'reflector'; } },
+	{ re: /\*\*\* ?(ERROR|WARNING)|ERROR:|WARNING:/i, fn: function(m) { return /WARN/i.test(m[0]) ? 'warning' : 'error'; } },
+	{ re: /^SvxLink v|Starting logic|Loading module|Loading RX|Loading TX/, fn: function() { return 'startup'; } }
+];
 
-
-/*
-function sysDynamic_structure(systemInfo){
-	var sysinfo_html = '<div class="info_label">CPU Frequency:</div><div class="info_value" id="cpu_speed">' + systemInfo.cpu_speed + '</div><div class="info_clear"></div>';
-	sysinfo_html += '<div class="mem_group"><div>';
-	sysinfo_html += '<span class="bar_left"><strong>CPU Load:</strong></span>';
-	sysinfo_html += '<span class="bar_right"><span id="cpu_load">' + systemInfo.cpu_load + '</span></span></div>';
-	sysinfo_html += '<div class="bar_wrap"><div id="bar5" style = "width:' + systemInfo.cpu_load + '%"></div></div>'
-	sysinfo_html += '</div>';
-
-	// Hide on boards that don't support this
-	if (systemInfo.cpuTempF != '32°F') {
-		sysinfo_html += '<div class="info_label">CPU Temperature:</div>';
-		sysinfo_html += '<div class="info_value" id="cpuTempBoth">' + systemInfo.cpuTempBoth + '</div>';
-		sysinfo_html += '<div class="info_clear"></div>';
+function handleLines(lines, history) {
+	if (history) {
+		$('#liveLog').empty();
+		resetState();
 	}
-
-	sysinfo_html += '<div class="info_label">Uptime:</div><div class="info_value" id="uptime">' + systemInfo.uptime + '</div><div class="info_clear"></div>';
-	
-	return sysinfo_html;
+	lines.forEach(function(raw) {
+		if (!raw) { return; }
+		var ts = null, msg = raw;
+		var m = reTimestamp.exec(raw);
+		if (m) { ts = m[1]; msg = m[2]; }
+		var time = history ? parseLogTime(ts) : new Date();
+		var cls = '';
+		for (var i = 0; i < liveRules.length; i++) {
+			var mm = liveRules[i].re.exec(msg);
+			if (mm) { cls = liveRules[i].fn(mm, time, history) || ''; break; }
+		}
+		if (/^SvxLink v/.test(msg)) { resetState(); }
+		var line = { ts: ts, msg: msg, cls: cls };
+		if (live.paused) { live.pending.push(line); } else { appendLogLine(line); }
+	});
+	trimLog();
+	if (!live.paused) { scrollLog(); }
+	renderLamps();
+	renderActivity();
+	renderHeard();
 }
-*/
+
+function resetState() {
+	Object.keys(live.rx).forEach(function(n) { live.rx[n] = { open: false, since: null }; });
+	Object.keys(live.tx).forEach(function(n) { live.tx[n] = { on: false, since: null }; });
+	live.repeaterUp = {};
+	live.modules = {};
+	live.echolink = {};
+	live.talkers = {};
+	live.tg = null;
+}
+
+// Best effort: browsers parse the C locale "%c" format ("Fri Dec  4 10:00:00 2026").
+function parseLogTime(ts) {
+	if (!ts) { return null; }
+	var d = new Date(ts.replace(/\s+/g, ' '));
+	return isNaN(d.getTime()) ? null : d;
+}
 
 
-/*
-function svxlink_structure(svxlink_status){
-	if (svxlink_status == 'active') {
-		var status_string = '<span class="label label-success">Active</span>';
-		var control_btn_text = '<i class="icon-stop"></i> Stop Repeater';
-	} else if (svxlink_status == 'failed') {
-		var status_string = '<span class="label label-warning">FAILED</span> - <a href="log.php">View Log</a>';							
-		var control_btn_text = '<i class="icon-play"></i> Start Repeater';
+/*****************************************************************************/
+/* STATE CHANGES */
+
+function setRx(name, open, info, time, history) {
+	var r = live.rx[name] || (live.rx[name] = { open: false, since: null });
+	if (open && !r.open) {
+		r.since = time;
+	} else if (!open && r.open && r.since) {
+		addHeard(liveText.local, labelFor('rx', name), r.since, time);
+	}
+	r.open = open;
+	r.info = info ? info.replace(/^siglev=/, '') : null;
+	if (!history) { renderLamps(); }
+}
+
+function setTx(name, on, time, history) {
+	var t = live.tx[name] || (live.tx[name] = { on: false, since: null });
+	if (on !== t.on) { t.since = time; }
+	t.on = on;
+	if (!history) { renderLamps(); }
+}
+
+function setEcholink(call, state, time, history) {
+	if (state === 'DISCONNECTED') {
+		var e = live.echolink[call];
+		if (e && e.since) { addHeard(call, 'EchoLink', e.since, time); }
+		delete live.echolink[call];
 	} else {
-		var status_string = '<span class="label label">Deactivated</span>';
-		var control_btn_text = '<i class="icon-play"></i> Start Repeater';
+		live.echolink[call] = { state: state, since: (live.echolink[call] || {}).since || time };
 	}
-
-	var svxlink_html = '<div class="info_label">SVXLink Status:</div>';
-	svxlink_html += '<div id="rptStatus" class="info_value" >' + status_string + '</div>';
-	svxlink_html += '<div class="info_clear"></div>';
-	svxlink_html += '<button id="rptControlBtn" class="btn" onclick="toggleRepeaterState();">' + control_btn_text + '</button>';
-
-	return svxlink_html;
+	if (!history) { renderActivity(); renderHeard(); }
 }
-*/
 
-
-/*
-function memory_structure(memArray){
-	var memory_html = '<div class="mem_group"><div>';
-	memory_html += '<span class="bar_left"><strong>Used: <span id="percent_used">' + memArray.percent_used + '</span>%</strong></span>';
-	memory_html += '<span class="bar_right"><strong>Free: <span id="percent_free">' + memArray.percent_free + '</span>%</strong></span>';
-	memory_html += '</div>';
-	memory_html += '<div class="bar_wrap ram"><div id="bar1" style = "width:' + memArray.percent_used + '%"></div>';
-	memory_html += '</div><div>';
-	memory_html += '<span class="bar_left"><span id="used_mem">' + memArray.used_mem + '</span></span>';
-	memory_html += '<span class="bar_right"><span id="free_mem">' + memArray.free_mem + '</span></span>';
-	memory_html += '</div></div>';
-	memory_html += '<div id="total_mem">Total Memory: <span>' + memArray.total_mem + '</span></div>';
-	memory_html += '<hr>';
-	memory_html += '<div class="left_col"><div class="mem_group"><div>';
-	memory_html += '<span class="bar_left"><strong>Buffered:</strong></span>';
-	memory_html += '<span class="bar_right"><strong><span id="percent_buff">' + memArray.percent_buff + '</span>%</strong></span>';
-	memory_html += '</div>';
-	memory_html += '<div class="bar_wrap"><div id="bar3" style = "width:' + memArray.percent_buff + '%"></div></div>';
-	memory_html += '<div><span class="bar_left"><span id="buffer_mem">' + memArray.buffer_mem + '</span></span></div>';
-	memory_html += '</div></div>';
-	memory_html += '<div class="right_col"><div class="mem_group"><div>';
-	memory_html += '<span class="bar_left"><strong>Cached:</strong></span>';
-	memory_html += '<span class="bar_right"><strong><span id="percent_cach">' + memArray.percent_cach + '</span>%</strong></span>';
-	memory_html += '</div>';
-	memory_html += '<div class="bar_wrap"><div id="bar4" style = "width:' + memArray.percent_cach + '%"></div></div>';
-	memory_html += '<div><span class="bar_left"><span id="cache_mem">' + memArray.cache_mem + '</span></span></div>';
-	memory_html += '</div></div>';
-	memory_html += '<div class="info_clear"></div>';
-	
-	return memory_html;
+function talkerStart(call, tg, time, history) {
+	live.talkers[call] = { tg: tg, start: time };
+	addHeard(call, 'TG ' + tg, time, null);
+	if (!history) { renderHeard(); }
 }
-*/
 
-
-/*
-function disk_structure(disks){
-	var disk_html = '';
-
-	for(curDisk in disks){
-		if (curDisk > 1) { disk_html += '<hr>'; }
-		disk_html += '<div class="drive_label">' + disks[curDisk].mount + ' (' + disks[curDisk].typex + ')' + '</div>';
-		disk_html += '<span class="bar_left"><strong>Used: <span id="percent_used">' + disks[curDisk].percent + '</span></strong></span>';
-		disk_html += '<span class="bar_right"><strong>Free: <span id="percent_free">' + disks[curDisk].percentFree + '</span></strong></span>';
-		disk_html += '</div>';
-		disk_html += '<div class="bar_wrap ram"><div id="bar1" style = "width:' + disks[curDisk].percent + '"></div>';
-		disk_html += '</div><div>';
-		disk_html += '<span class="bar_left"><span id="used_mem">' + disks[curDisk].used + '</span></span>';
-		disk_html += '<span class="bar_right"><span id="free_mem">' + disks[curDisk].avail + '</span></span>';
-		disk_html += '</div></div>';
-		disk_html += '<div class="total_size">Capacity: <span>' + disks[curDisk].capacity + '</span></div>';
-
+function talkerStop(call, tg, time, history) {
+	var t = live.talkers[call];
+	delete live.talkers[call];
+	// Close the open entry for this talker
+	for (var i = 0; i < live.heard.length; i++) {
+		var h = live.heard[i];
+		if (h.who === call && h.source === 'TG ' + tg && !h.end) { h.end = time; break; }
 	}
-
-	return disk_html;
+	if (!history) { renderHeard(); }
 }
-*/
+
+function addHeard(who, source, start, end) {
+	live.heard.unshift({ who: who, source: source, start: start, end: end });
+	if (live.heard.length > 25) { live.heard.length = 25; }
+}
+
+function labelFor(kind, name) {
+	var l = (liveRadios[kind] || {})[name];
+	return l ? l : name;
+}
+
+
+/*****************************************************************************/
+/* RENDERING */
+
+function renderLamps() {
+	var $rx = $('#liveRx').empty();
+	Object.keys(live.rx).forEach(function(n) {
+		var r = live.rx[n];
+		var info = r.open && r.info ? ' <small>(' + escapeHtml(r.info) + ')</small>' : '';
+		$rx.append(lamp(n, labelFor('rx', n), r.open, 'rx', (r.open ? liveText.open : liveText.closed) + info, r.open ? r.since : null));
+	});
+	var $tx = $('#liveTx').empty();
+	Object.keys(live.tx).forEach(function(n) {
+		var t = live.tx[n];
+		$tx.append(lamp(n, labelFor('tx', n), t.on, 'tx', t.on ? liveText.on : liveText.off, t.on ? t.since : null));
+	});
+	if (!Object.keys(live.rx).length) { $rx.html('<span class="text-muted">–</span>'); }
+	if (!Object.keys(live.tx).length) { $tx.html('<span class="text-muted">–</span>'); }
+	renderTimers();
+}
+
+function lamp(id, label, active, kind, stateHtml, since) {
+	var $l = $('<div class="live-lamp"></div>').addClass(kind).toggleClass('active', !!active);
+	$l.append('<span class="live-dot"></span>');
+	$l.append($('<span class="live-lamp-name"></span>').text(label));
+	$l.append('<span class="live-lamp-state">' + stateHtml + '</span>');
+	var $timer = $('<span class="live-lamp-timer"></span>');
+	if (since) { $timer.attr('data-since', since.getTime()); }
+	$l.append($timer);
+	return $l;
+}
+
+function renderTimers() {
+	var now = Date.now();
+	$('.live-lamp-timer[data-since]').each(function() {
+		var s = Math.max(0, Math.round((now - Number($(this).attr('data-since'))) / 1000));
+		$(this).text(formatDuration(s));
+	});
+	$('.live-heard-running[data-since]').each(function() {
+		var s = Math.max(0, Math.round((now - Number($(this).attr('data-since'))) / 1000));
+		$(this).text(formatDuration(s));
+	});
+}
+
+function renderActivity() {
+	var logics = Object.keys(live.repeaterUp);
+	var up = logics.some(function(l) { return live.repeaterUp[l]; });
+	$('#liveRepeater').text(logics.length ? (up ? liveText.up : liveText.down) : liveText.none)
+		.toggleClass('text-success', up);
+
+	var mods = Object.keys(live.modules).map(function(l) { return live.modules[l]; });
+	$('#liveModule').text(mods.length ? mods.join(', ') : liveText.none);
+
+	var el = Object.keys(live.echolink).filter(function(c) { return live.echolink[c].state === 'CONNECTED'; });
+	$('#liveEcholink').text(el.length ? el.join(', ') : liveText.none);
+
+	$('#liveTg').text(live.tg ? '#' + live.tg : liveText.none);
+}
+
+function renderHeard() {
+	var $tb = $('#liveHeard');
+	if (!live.heard.length) { return; }
+	$tb.empty();
+	live.heard.forEach(function(h) {
+		var time = h.start ? pad(h.start.getHours()) + ':' + pad(h.start.getMinutes()) + ':' + pad(h.start.getSeconds()) : '–';
+		var dur;
+		if (h.end && h.start) {
+			dur = formatDuration(Math.max(0, Math.round((h.end - h.start) / 1000)));
+		} else if (h.start) {
+			dur = '<span class="live-heard-running text-success" data-since="' + h.start.getTime() + '"></span>';
+		} else {
+			dur = '–';
+		}
+		$tb.append('<tr' + (!h.end ? ' class="live-heard-active"' : '') + '><td>' + time + '</td><td><strong>' + escapeHtml(h.who) +
+			'</strong> <small class="text-muted">' + escapeHtml(h.source) + '</small></td><td class="text-right">' + dur + '</td></tr>');
+	});
+	renderTimers();
+}
+
+function appendLogLine(line) {
+	var $row = $('<div class="live-line"></div>');
+	if (line.cls) { $row.addClass('ev ev-' + line.cls); }
+	if (line.ts) {
+		var short = line.ts.match(/\d{1,2}:\d{2}:\d{2}/);
+		$row.append($('<span class="live-ts"></span>').text(short ? short[0] : line.ts).attr('title', line.ts));
+	}
+	$row.append($('<span class="live-msg"></span>').text(line.msg));
+	$('#liveLog').append($row);
+}
+
+function trimLog() {
+	var $lines = $('#liveLog .live-line');
+	if ($lines.length > live.maxLogLines) { $lines.slice(0, $lines.length - live.maxLogLines).remove(); }
+}
+
+function scrollLog() {
+	var el = document.getElementById('liveLog');
+	if (el) { el.scrollTop = el.scrollHeight; }
+}
+
+
+/*****************************************************************************/
+/* FORMATTING */
+
+function pad(n) { return (n < 10 ? '0' : '') + n; }
+
+function formatDuration(s) {
+	if (s < 60) { return s + 's'; }
+	if (s < 3600) { return Math.floor(s / 60) + ':' + pad(s % 60); }
+	return Math.floor(s / 3600) + ':' + pad(Math.floor(s / 60) % 60) + ':' + pad(s % 60);
+}
+
+function formatUptime(s) {
+	var d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60;
+	return (d ? d + liveText.days + ' ' : '') + pad(h) + ':' + pad(m);
+}
+
+function formatBytes(b) {
+	var u = ['B', 'KB', 'MB', 'GB', 'TB'], i = 0;
+	while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+	return b.toFixed(i >= 3 ? 1 : 0) + ' ' + u[i];
+}
+
+function escapeHtml(s) {
+	return String(s).replace(/[&<>"']/g, function(c) {
+		return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+	});
+}

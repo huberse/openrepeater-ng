@@ -19,10 +19,19 @@ if (!empty($_POST)) {
 	
 
 // Function to pass and return commands from orp_helper script in BASH
+// Only a fixed set of service/option pairs may be called from the browser.
 function exec_orp_helper ($opt1, $opt2) {
-	$command = 'sudo orp_helper';
-	$command .= ' ' . $opt1;
-	$command .= ' ' . $opt2;
+	$allowed = [
+		'svxlink' => ['start', 'stop', 'restart', 'status', 'enable', 'disable'],
+		'system' => ['stop', 'restart', 'uptime'],
+		'www' => ['restart'],
+	];
+	if (!isset($allowed[$opt1]) || !in_array($opt2, $allowed[$opt1], true)) {
+		return 'INVALID OPTION';
+	}
+	$command = 'sudo /usr/sbin/orp_helper';
+	$command .= ' ' . escapeshellarg($opt1);
+	$command .= ' ' . escapeshellarg($opt2);
 	ob_start(); 
 	passthru($command);
 	return trim(ob_get_clean());

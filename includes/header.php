@@ -131,6 +131,7 @@ function _($input) {
                   </li>
 
                   <li><a class="navLink" href="/ports.php"><i class="fa fa-sitemap"></i> <?=_('Interface')?> </a></li>
+                  <li><a class="navLink" href="/audio.php"><i class="fa fa-sliders"></i> <?=_('Audio Levels')?> </a></li>
                   <li><a class="navLink" href="/log.php"><i class="fa fa-edit"></i> <?=_('Log & Files')?> </a></li>
                   <li><a class="navLink" href="/macros.php"><i class="fa fa-play-circle"></i> <?=_('Macros')?> </a></li>
                   <li><a class="navLink" href="/dtmf.php"><i class="fa fa-tty"></i> <?=_('DTMF Reference')?> </a></li>
@@ -138,6 +139,7 @@ function _($input) {
                 </ul>
               </div>
 
+              <?php if (file_exists(rtrim($_SERVER['DOCUMENT_ROOT'], '/') . '/dev/edit.php')): // dev tools are not shipped in release images ?>
               <div class="menu_section">
 			  	<h3>Developement</h3>
                 <ul class="nav side-menu">
@@ -146,6 +148,7 @@ function _($input) {
                   <li><a href="/wizard/index.php"><i class="fa fa-magic"></i> Wizard </a></li>
                 </ul>
               </div>
+              <?php endif; ?>
 
             </div>
             <!-- /sidebar menu -->

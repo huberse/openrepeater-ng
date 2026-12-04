@@ -570,7 +570,7 @@ class SVXLink {
 		$pty_full_path = $base_pty_path . $pty_sub_path;
 
 		# Call orp_helper to create base pty directory if it doesn't exist.
-		shell_exec('sudo /usr/sbin/orp_helper pty set "'.$base_pty_path.'"');
+		shell_exec('sudo /usr/sbin/orp_helper pty set ' . escapeshellarg($base_pty_path));
 
 		return array( $svxlink_var_name => $pty_full_path );
 	}

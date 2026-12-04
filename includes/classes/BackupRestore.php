@@ -68,7 +68,7 @@ class BackupRestore {
 		$this->Database->db_export( $this->db_tables, $sql_file );
 
 		// Backup of ALSA settings
-		exec('sudo orp_helper alsa backup "' . $this->archive_build_dir . $this->alsa_state_file . '"');
+		exec('sudo /usr/sbin/orp_helper alsa backup ' . escapeshellarg($this->archive_build_dir . $this->alsa_state_file));
 
 		// Add build files to archive, including sounds, then package as ORP file
 		$this->build_archive();
@@ -206,7 +206,7 @@ class BackupRestore {
 
 		// Restoration of ALSA settings
 		if (file_exists($this->backup_restore_dir . $this->alsa_state_file)) {
-			exec('sudo orp_helper alsa restore "' . $this->backup_restore_dir . $this->alsa_state_file . '"');
+			exec('sudo /usr/sbin/orp_helper alsa restore ' . escapeshellarg($this->backup_restore_dir . $this->alsa_state_file));
 		}
 
 		// Empty affected DB tables and import SQL file to DB.
