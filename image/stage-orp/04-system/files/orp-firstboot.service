@@ -1,0 +1,13 @@
+[Unit]
+Description=OpenRepeater first boot setup
+After=local-fs.target
+Before=nginx.service
+ConditionPathExists=/usr/local/sbin/orp-firstboot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/orp-firstboot
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

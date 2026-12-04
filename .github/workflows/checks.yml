@@ -1,0 +1,25 @@
+name: Checks
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: PHP syntax (PHP 8.4, as on Raspberry Pi OS Trixie)
+        run: |
+          docker run --rm -v "$PWD":/src -w /src php:8.4-cli sh -c '
+            find . -name "*.php" -not -path "./_TRASH_OLD_UI/*" -not -path "./dev_ui/*" \
+              -not -path "./includes/vendors/*" -not -path "./install/dev/*" -print0 \
+            | xargs -0 -n1 -P4 php -l -d display_errors=1 | grep -v "^No syntax errors" && exit 1 || exit 0'
+
+      - name: Shell scripts
+        run: |
+          for f in install/scripts/orp_helper image/build.sh image/stage-orp/*.sh image/stage-orp/*/*.sh image/stage-orp/*/files/*.sh; do
+            bash -n "$f" || exit 1
+          done

@@ -1,0 +1,31 @@
+# pi-gen configuration for the OpenRepeater NG image (Raspberry Pi 4, 64-bit)
+# Values can be overridden from the environment (see build.sh).
+
+IMG_NAME="${IMG_NAME:-openrepeater-ng}"
+PI_GEN_RELEASE="OpenRepeater NG"
+RELEASE=trixie
+ARCH=arm64
+DEPLOY_COMPRESSION="${DEPLOY_COMPRESSION:-xz}"
+COMPRESSION_LEVEL="${COMPRESSION_LEVEL:-6}"
+
+TARGET_HOSTNAME="${TARGET_HOSTNAME:-openrepeater}"
+LOCALE_DEFAULT="${LOCALE_DEFAULT:-en_US.UTF-8}"
+KEYBOARD_KEYMAP="${KEYBOARD_KEYMAP:-us}"
+KEYBOARD_LAYOUT="${KEYBOARD_LAYOUT:-English (US)}"
+TIMEZONE_DEFAULT="${TIMEZONE_DEFAULT:-Etc/UTC}"
+WPA_COUNTRY="${WPA_COUNTRY:-DE}"
+
+# Headless default login. The password must be changed at the first login
+# (see stage-orp/04-system). Raspberry Pi Imager's OS customisation
+# (user, password, WiFi, SSH key) is supported through cloud-init as well.
+FIRST_USER_NAME="${FIRST_USER_NAME:-orp}"
+FIRST_USER_PASS="${FIRST_USER_PASS:-openrepeater}"
+DISABLE_FIRST_BOOT_USER_RENAME=1
+ENABLE_SSH=1
+ENABLE_CLOUD_INIT=1
+
+# Lite base (stage0-2) plus the OpenRepeater stage
+STAGE_LIST="stage0 stage1 stage2 stage-orp"
+
+# SVXLink release to build (read by stage-orp/01-svxlink)
+SVXLINK_VERSION="${SVXLINK_VERSION:-26.05.2}"

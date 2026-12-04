@@ -1,0 +1,13 @@
+alsa-utils
+sox libsox-fmt-mp3 flite vorbis-tools
+sqlite3
+nginx ssl-cert
+php-fpm php-cli php-sqlite3 php-curl php-gd php-mbstring php-xml php-zip php-memcached
+memcached
+gpiod
+i2c-tools
+usbutils
+chrony
+logrotate
+git unzip
+tcl

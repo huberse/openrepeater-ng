@@ -1,0 +1,2 @@
+# OpenRepeater: the web UI may run the root-owned helper script (and nothing else)
+www-data ALL=(root) NOPASSWD: /usr/sbin/orp_helper

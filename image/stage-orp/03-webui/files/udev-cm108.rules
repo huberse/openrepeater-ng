@@ -1,0 +1,4 @@
+# USB sound card HID interfaces (CM108/CM119 and compatibles) used for PTT/COS.
+# Group "plugdev" so SVXLink (member of plugdev) can open /dev/hidrawN.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0d8c", GROUP="plugdev", MODE="0660"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="7388", GROUP="plugdev", MODE="0660"

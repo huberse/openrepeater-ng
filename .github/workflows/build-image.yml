@@ -1,0 +1,61 @@
+name: Build Raspberry Pi image
+
+on:
+  workflow_dispatch:
+    inputs:
+      svxlink_version:
+        description: SVXLink release tag to build
+        default: "26.05.2"
+      wpa_country:
+        description: WiFi country code
+        default: "DE"
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  image:
+    # Native arm64 runner: no QEMU emulation needed for the chroot steps
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo docker image prune --all --force || true
+          df -h /
+
+      - name: Build image
+        env:
+          SVXLINK_VERSION: ${{ inputs.svxlink_version || '26.05.2' }}
+          WPA_COUNTRY: ${{ inputs.wpa_country || 'DE' }}
+          ORP_BUILD_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('{0}-{1}', github.ref_name, github.sha) }}
+        run: |
+          # branch names may contain "/", keep the file name clean
+          export ORP_BUILD_VERSION="$(echo "$ORP_BUILD_VERSION" | tr '/' '-' | cut -c1-40)"
+          sudo --preserve-env=SVXLINK_VERSION,WPA_COUNTRY,ORP_BUILD_VERSION ./image/build.sh
+          ls -lh image/deploy
+
+      - name: Upload image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: openrepeater-ng-rpi4
+          path: |
+            image/deploy/*.img.xz
+            image/deploy/*.info
+            image/deploy/*.bmap
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Attach image to release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: image/deploy/*.img.xz
+          generate_release_notes: true

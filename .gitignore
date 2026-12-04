@@ -48,3 +48,5 @@ Temporary Items
 *.db
 install/sql/openrepeater.db
 
+image/pi-gen/
+image/deploy/
