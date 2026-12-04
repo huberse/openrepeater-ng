@@ -140,6 +140,15 @@ function pollStats() {
 		if (s.mem) { setBar('#sysMem', s.mem.used, s.mem.total); }
 		if (s.disk) { setBar('#sysDisk', s.disk.used, s.disk.total); }
 
+		$('#sysPowerRow').toggle(!!(s.power && s.power.state));
+		if (s.power && s.power.state) {
+			var bat = s.power.state === 'battery';
+			$('#sysPower').attr('class', bat ? 'text-danger' : 'text-success')
+				.html('<i class="fa ' + (bat ? 'fa-battery-quarter' : 'fa-plug') + '"></i> '
+					+ escapeHtml(bat ? liveText.powerBattery : liveText.powerAc)
+					+ (s.power.test ? ' (' + escapeHtml(liveText.powerTest) + ')' : ''));
+		}
+
 		var warn = [];
 		if (s.throttled) {
 			if (s.throttled.undervoltage_now) { warn.push(liveText.undervoltageNow); }

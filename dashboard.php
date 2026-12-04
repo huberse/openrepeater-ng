@@ -125,6 +125,7 @@ foreach ((array)$Database->get_ports() as $port) {
                     <div class="live-kv"><span><?=_('Uptime')?></span><strong id="sysUptime">–</strong></div>
                     <div class="live-kv"><span><?=_('CPU Temperature')?></span><strong id="sysTemp">–</strong></div>
                     <div class="live-kv"><span><?=_('WiFi Signal')?></span><strong id="sysWifi">–</strong></div>
+                    <div class="live-kv" id="sysPowerRow" style="display:none;"><span><?=_('Power')?></span><strong id="sysPower">–</strong></div>
                     <div class="live-bar-label"><span><?=_('CPU Load')?></span><span id="sysLoadTxt"></span></div>
                     <div class="progress progress-sm"><div id="sysLoad" class="progress-bar progress-bar-success" style="width:0%"></div></div>
                     <div class="live-bar-label"><span><?=_('Memory')?></span><span id="sysMemTxt"></span></div>
@@ -163,6 +164,9 @@ foreach ((array)$Database->get_ports() as $port) {
 		local: '<?=_('Local RF')?>',
 		undervoltageNow: '<?=_('Under-voltage detected right now! Use a proper 5.1V/3A power supply, otherwise the Pi may crash or corrupt the SD card.')?>',
 		undervoltageBoot: '<?=_('Under-voltage has occurred since the last boot. Check the power supply.')?>',
+		powerAc: '<?=_('Mains (AC)')?>',
+		powerBattery: '<?=_('ON BATTERY')?>',
+		powerTest: '<?=_('test')?>',
 		throttledNow: '<?=_('The CPU is currently throttled (temperature or power).')?>',
 		svcConfirmStop: '<?=_('Stop SVXLink? The repeater will go off the air.')?>',
 		days: '<?=_('d')?>'

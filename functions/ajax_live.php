@@ -172,5 +172,9 @@ function system_stats() {
 		}
 	}
 
+	// Power monitor (emergency operation), written by orp_powermon
+	$power = json_decode((string)@file_get_contents((getenv('ORP_POWERMON_RUN') ?: '/run/orp-powermon') . '/state.json'), true);
+	$stats['power'] = is_array($power) ? ['state' => $power['state'] ?? null, 'since' => $power['since'] ?? null, 'test' => !empty($power['test'])] : null;
+
 	return $stats;
 }

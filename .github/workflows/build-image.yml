@@ -11,12 +11,15 @@ on:
         default: "DE"
   push:
     tags: ["v*"]
+    # test builds: commit with "[build image]" in the message on an ng/... branch
+    branches: ["ng/**"]
 
 permissions:
   contents: write
 
 jobs:
   image:
+    if: github.event_name != 'push' || github.ref_type == 'tag' || contains(github.event.head_commit.message, '[build image]')
     # Native arm64 runner: no QEMU emulation needed for the chroot steps
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
@@ -59,3 +62,4 @@ jobs:
         with:
           files: image/deploy/*.img.xz
           generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}

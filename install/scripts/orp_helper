@@ -57,7 +57,7 @@ function display_help {
 	echo ""
 	echo "USAGE: orp_helper [service] [option]"
 	echo "[service] options:"
-	echo "svxlink|system|info|www|audio|set_mixer|alsa|hat|network|pty|gps|docker"
+	echo "svxlink|system|info|www|audio|set_mixer|alsa|hat|powermon|network|pty|gps|docker"
 	echo "drivers"
 }
 
@@ -403,6 +403,17 @@ while :; do
 			elif [ "$2" == "restore" ]; then alsamixer_restore "$3"
 			elif [ "$2" == "store" ]; then alsamixer_store
 			else echo "INVALID OPTION"; echo "USAGE: orp_helper alsa (backup|restore|store) [path]"
+			fi
+			exit;;
+        powermon)
+			# Power monitor (emergency operation), see /usr/sbin/orp_powermon
+			if [[ "$2" =~ ^(restart|stop|status)$ ]]; then
+				if [ "$2" == "status" ]; then systemctl is-active orp-powermon; else systemctl "$2" orp-powermon && echo OK; fi
+			elif [ "$2" == "test" ] && [[ "$3" =~ ^(battery|ac|off)$ ]]; then
+				mkdir -p /run/orp-powermon
+				if [ "$3" == "off" ]; then rm -f /run/orp-powermon/override; else echo "$3" > /run/orp-powermon/override; fi
+				echo OK
+			else echo "INVALID OPTION"; echo "USAGE: orp_helper powermon (restart|stop|status|test battery|test ac|test off)"
 			fi
 			exit;;
         hat)

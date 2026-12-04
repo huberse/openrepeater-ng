@@ -2,6 +2,7 @@
 install -m 755 files/orp-firstboot.sh "${ROOTFS_DIR}/usr/local/sbin/orp-firstboot"
 install -m 644 files/orp-firstboot.service "${ROOTFS_DIR}/etc/systemd/system/orp-firstboot.service"
 install -m 644 files/orp-hat-init.service "${ROOTFS_DIR}/etc/systemd/system/orp-hat-init.service"
+install -m 644 files/orp-powermon.service "${ROOTFS_DIR}/etc/systemd/system/orp-powermon.service"
 install -m 644 files/modprobe-orp-alsa.conf "${ROOTFS_DIR}/etc/modprobe.d/orp-alsa.conf"
 install -m 644 files/logrotate-svxlink "${ROOTFS_DIR}/etc/logrotate.d/svxlink"
 install -d "${ROOTFS_DIR}/etc/systemd/journald.conf.d"

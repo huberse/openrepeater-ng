@@ -1,0 +1,275 @@
+#!/usr/bin/python3
+"""
+OpenRepeater power monitor (emergency / battery operation)
+
+Watches a GPIO input that signals mains (AC) failure, e.g. the alarm output of a
+power supply. When the state changes and stays stable for the debounce time, it
+drives GPIO outputs (level or pulse), e.g. to switch a radio to a low power
+channel, then notifies others:
+
+  - state file  /run/orp-powermon/state.json  (dashboard, Node-RED file-in)
+  - webhook     HTTP POST with JSON to a URL (e.g. a Node-RED "http in" node)
+  - hooks       executables in /etc/openrepeater/power-hook.d/ get "battery" or "ac"
+
+Config: /etc/openrepeater/powermon.json (written by the web UI)
+Testing without pulling the plug: orp_helper powermon test battery|ac|off
+"""
+
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+CONFIG = os.environ.get("ORP_POWERMON_CONFIG", "/etc/openrepeater/powermon.json")
+RUN_DIR = os.environ.get("ORP_POWERMON_RUN", "/run/orp-powermon")
+HOOK_DIR = os.environ.get("ORP_POWERMON_HOOKS", "/etc/openrepeater/power-hook.d")
+FAKE_DIR = os.environ.get("ORP_POWERMON_FAKE")  # tests: GPIO values as files
+STATE_FILE = os.path.join(RUN_DIR, "state.json")
+OVERRIDE_FILE = os.path.join(RUN_DIR, "override")
+POLL = 0.2
+
+running = True
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+# --------------------------------------------------------------------------
+# GPIO backends
+# --------------------------------------------------------------------------
+
+class GpiodBackend:
+    def __init__(self, chip, in_pin, in_bias, outputs):
+        import gpiod
+        from gpiod.line import Direction, Value, Bias
+        self.Value = Value
+        bias = {"pullup": Bias.PULL_UP, "pulldown": Bias.PULL_DOWN}.get(in_bias, Bias.DISABLED)
+        path = chip if chip.startswith("/dev/") else "/dev/" + chip
+        self.inp = gpiod.request_lines(path, consumer="orp-powermon", config={
+            in_pin: gpiod.LineSettings(direction=Direction.INPUT, bias=bias)})
+        self.in_pin = in_pin
+        self.out = None
+        if outputs:
+            cfg = {}
+            for pin, initial in outputs.items():
+                cfg[pin] = gpiod.LineSettings(direction=Direction.OUTPUT,
+                                              output_value=Value.ACTIVE if initial else Value.INACTIVE)
+            self.out = gpiod.request_lines(path, consumer="orp-powermon", config=cfg)
+
+    def read(self):
+        return self.inp.get_value(self.in_pin) == self.Value.ACTIVE
+
+    def write(self, pin, high):
+        self.out.set_value(pin, self.Value.ACTIVE if high else self.Value.INACTIVE)
+
+    def close(self):
+        self.inp.release()
+        if self.out:
+            self.out.release()
+
+
+class FakeBackend:
+    """Input = file FAKE_DIR/in<pin> containing 0/1, outputs written to FAKE_DIR/out<pin>."""
+    def __init__(self, chip, in_pin, in_bias, outputs):
+        self.in_pin = in_pin
+        for pin, initial in outputs.items():
+            self.write(pin, initial)
+
+    def read(self):
+        try:
+            with open(os.path.join(FAKE_DIR, "in%d" % self.in_pin)) as f:
+                return f.read().strip() == "1"
+        except OSError:
+            return False
+
+    def write(self, pin, high):
+        with open(os.path.join(FAKE_DIR, "out%d" % pin), "a") as f:
+            f.write("1\n" if high else "0\n")
+
+    def close(self):
+        pass
+
+
+# --------------------------------------------------------------------------
+
+def load_config():
+    with open(CONFIG) as f:
+        cfg = json.load(f)
+    cfg["input_pin"] = int(cfg["input_pin"])
+    cfg["debounce"] = max(0.0, float(cfg.get("debounce", 5)))
+    cfg["pulse_ms"] = min(10000, max(50, int(cfg.get("pulse_ms", 500))))
+    outs = []
+    for o in cfg.get("outputs", []):
+        if str(o.get("pin", "")).strip() == "":
+            continue
+        outs.append({"pin": int(o["pin"]), "label": str(o.get("label", "")),
+                     "battery": o.get("battery", "none"), "ac": o.get("ac", "none")})
+    cfg["outputs"] = outs
+    return cfg
+
+
+def write_state(state, since, cfg, override):
+    os.makedirs(RUN_DIR, exist_ok=True)
+    data = {
+        "enabled": True,
+        "state": state,  # "ac" | "battery"
+        "since": int(since),
+        "input_pin": cfg["input_pin"],
+        "test": override in ("ac", "battery"),
+        "updated": int(time.time()),
+    }
+    tmp = STATE_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, STATE_FILE)
+
+
+def read_override():
+    try:
+        with open(OVERRIDE_FILE) as f:
+            v = f.read().strip()
+        return v if v in ("ac", "battery") else None
+    except OSError:
+        return None
+
+
+def apply_outputs(gpio, cfg, state):
+    pulses = []
+    for o in cfg["outputs"]:
+        action = o[state]
+        if action == "high":
+            gpio.write(o["pin"], True)
+        elif action == "low":
+            gpio.write(o["pin"], False)
+        elif action in ("pulse", "pulse_low"):
+            pulses.append(o)
+        if action != "none":
+            log("  GPIO %d (%s): %s" % (o["pin"], o["label"] or "-", action))
+    if pulses:
+        for o in pulses:
+            gpio.write(o["pin"], o[state] == "pulse")
+        time.sleep(cfg["pulse_ms"] / 1000.0)
+        for o in pulses:
+            gpio.write(o["pin"], o[state] != "pulse")
+
+
+def notify(cfg, state, since, test):
+    payload = {"event": "power", "state": state, "since": int(since), "test": test,
+               "host": socket.gethostname()}
+
+    def webhook():
+        url = (cfg.get("webhook") or "").strip()
+        if not url.startswith(("http://", "https://")):
+            return
+        try:
+            req = urllib.request.Request(url, data=json.dumps(payload).encode(),
+                                         headers={"Content-Type": "application/json"}, method="POST")
+            urllib.request.urlopen(req, timeout=10).read()
+            log("  webhook OK")
+        except Exception as e:  # noqa: BLE001 - never let a webhook stop the monitor
+            log("  webhook failed: %s" % e)
+
+    def hooks():
+        if not os.path.isdir(HOOK_DIR):
+            return
+        for name in sorted(os.listdir(HOOK_DIR)):
+            path = os.path.join(HOOK_DIR, name)
+            if name.startswith(".") or not os.path.isfile(path) or not os.access(path, os.X_OK):
+                continue
+            try:
+                subprocess.run([path, state], timeout=60, check=False,
+                               env=dict(os.environ, ORP_POWER_STATE=state, ORP_POWER_TEST="1" if test else "0"))
+                log("  hook %s done" % name)
+            except Exception as e:  # noqa: BLE001
+                log("  hook %s failed: %s" % (name, e))
+
+    threading.Thread(target=webhook, daemon=True).start()
+    threading.Thread(target=hooks, daemon=True).start()
+
+
+def main():
+    global running
+
+    def stop(*_):
+        global running
+        running = False
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+
+    try:
+        cfg = load_config()
+    except FileNotFoundError:
+        log("No config at %s, power monitor not configured" % CONFIG)
+        return 0
+    except (ValueError, KeyError, TypeError) as e:
+        log("Invalid config %s: %s" % (CONFIG, e))
+        return 1
+    if not cfg.get("enabled"):
+        log("Power monitor disabled")
+        try:
+            os.remove(STATE_FILE)
+        except OSError:
+            pass
+        return 0
+
+    # Input: "battery_level" says which level means "running on battery" (AC failed)
+    battery_high = cfg.get("battery_level", "low") == "high"
+
+    def physical_state(raw):
+        return "battery" if raw == battery_high else "ac"
+
+    backend = FakeBackend if FAKE_DIR else GpiodBackend
+    # Outputs start low; the first apply below sets them for the current state
+    gpio = backend(cfg.get("chip", "gpiochip0"), cfg["input_pin"], cfg.get("input_bias", "pullup"),
+                   {o["pin"]: False for o in cfg["outputs"]})
+
+    override = read_override()
+    state = override or physical_state(gpio.read())
+    since = time.time()
+    log("Start: %s%s" % (state, " (test)" if override else ""))
+    apply_outputs(gpio, cfg, state)
+    write_state(state, since, cfg, override)
+    if cfg.get("notify_on_start") or state == "battery":
+        notify(cfg, state, since, bool(override))
+
+    candidate, candidate_since = state, time.time()
+    last_override = override
+    while running:
+        time.sleep(POLL)
+        override = read_override()
+        now = time.time()
+        if override:
+            observed = override
+            stable = True  # tests switch at once
+        else:
+            observed = physical_state(gpio.read())
+            if observed != candidate:
+                candidate, candidate_since = observed, now
+            stable = (now - candidate_since) >= cfg["debounce"]
+            if last_override and observed != state:
+                stable = True  # leaving test mode: go to the real state at once
+
+        if observed != state and stable:
+            state, since = observed, now
+            log("Power: %s%s" % (state, " (test)" if override else ""))
+            apply_outputs(gpio, cfg, state)
+            write_state(state, since, cfg, override)
+            notify(cfg, state, since, bool(override))
+        elif override != last_override:
+            write_state(state, since, cfg, override)
+        last_override = override
+        candidate = observed if override else candidate
+
+    gpio.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

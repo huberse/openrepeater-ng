@@ -50,3 +50,4 @@ install/sql/openrepeater.db
 
 image/pi-gen/
 image/deploy/
+__pycache__/

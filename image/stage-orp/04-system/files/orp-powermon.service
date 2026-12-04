@@ -1,0 +1,18 @@
+[Unit]
+Description=OpenRepeater power monitor (AC fail / battery operation)
+After=local-fs.target network.target
+
+[Service]
+Type=simple
+User=svxlink
+Group=svxlink
+SupplementaryGroups=gpio
+RuntimeDirectory=orp-powermon
+RuntimeDirectoryPreserve=yes
+RuntimeDirectoryMode=0755
+ExecStart=/usr/sbin/orp_powermon
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -23,3 +23,6 @@ jobs:
           for f in install/scripts/orp_helper install/scripts/orp_hat image/build.sh image/stage-orp/*.sh image/stage-orp/*/*.sh image/stage-orp/*/files/*.sh; do
             bash -n "$f" || exit 1
           done
+
+      - name: Python scripts
+        run: python3 -m py_compile install/scripts/orp_powermon

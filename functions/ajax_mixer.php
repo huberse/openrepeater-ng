@@ -38,7 +38,7 @@ const AUDIO_BOARDS = [
 function board_state($mixer) {
 	$out = trim((string)shell_exec('sudo /usr/sbin/orp_helper hat get 2>/dev/null'));
 	$parts = explode(' ', $out);
-	$board = isset(AUDIO_BOARDS[$parts[0]]) ? $parts[0] : 'unknown';
+	$board = array_key_exists($parts[0], AUDIO_BOARDS) ? $parts[0] : 'unknown';
 	$present = [];
 	foreach ($mixer->get_cards() as $c) { $present[] = $c['id']; }
 	$detected = 'none';
@@ -132,7 +132,7 @@ try {
 		case 'board_set':
 			if ($_SERVER['REQUEST_METHOD'] !== 'POST') { respond(['status' => 'error', 'msg' => 'POST required']); }
 			$board = $_POST['board'] ?? '';
-			if (!isset(AUDIO_BOARDS[$board])) { respond(['status' => 'error', 'msg' => 'invalid board']); }
+			if (!array_key_exists($board, AUDIO_BOARDS)) { respond(['status' => 'error', 'msg' => 'invalid board']); }
 			$out = trim((string)shell_exec('sudo /usr/sbin/orp_helper hat set ' . escapeshellarg($board) . ' 2>&1'));
 			if ($out !== 'OK') { respond(['status' => 'error', 'msg' => 'orp_hat: ' . $out]); }
 

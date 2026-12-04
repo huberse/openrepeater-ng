@@ -27,6 +27,10 @@ The result is a ready-to-flash SD card image (`.img.xz`).
 - **Custom Config**: an editor for `/etc/openrepeater/useroptions.conf`. Its SVXLink settings
   are merged into the generated configuration on every rebuild and win over the generated
   values, so changes elsewhere in the UI never remove them. It is part of backups.
+- **Power / emergency operation**: watches the AC fail output of a power supply on a GPIO
+  input and switches GPIO outputs (level or pulse) on battery and back on mains, e.g. to put
+  the TX radio on a low power channel. State on the dashboard, webhook for Node-RED, hook
+  scripts, test buttons.
 - **GPIO through libgpiod**: header pins 0-53 are configured as `PTT_TYPE=GPIOD` /
   `SQL_DET=GPIOD`. The old sysfs interface does not work with current Pi kernels.
 - **Security fixes**: shell arguments to the root helper are escaped and whitelisted, the
@@ -93,10 +97,27 @@ AIRPORTS=LSZH,LSGG
 Sections that the UI does not generate are added to `svxlink.conf`. The file is only
 saved if every line is valid.
 
+### Power / emergency operation
+
+*Power / Emergency* in the menu (service `orp-powermon`):
+
+- **AC fail input**: GPIO of the power supply alarm (through an optocoupler or relay
+  contact), which level means "on battery", pull-up/down and a delay against short dips.
+- **Outputs**: up to 6 GPIOs, each with an action on battery and on AC: high, low, pulse
+  high, pulse low or unchanged. Example for a TX radio with a 5 W channel 2: channel select
+  GPIO *high* on battery, *low* on AC. With momentary inputs use two GPIOs with *pulse*.
+- **Notification**: every change is POSTed as JSON to the webhook URL
+  (`{"event":"power","state":"battery"|"ac","since":…,"test":…,"host":…}`), e.g. to a
+  Node-RED `http in` node for Telegram or a display. Also available: the file
+  `/run/orp-powermon/state.json` and executable scripts in `/etc/openrepeater/power-hook.d/`
+  (argument `battery` or `ac`, run as user `svxlink`).
+- **Test**: "Simulate battery/AC" switches without pulling the plug.
+
 ## Building the image
 
-On GitHub, run the **Build Raspberry Pi image** workflow (Actions tab), or push a tag
-`v*` to create a release with the image attached. It runs on a native arm64 runner and
+On GitHub, run the **Build Raspberry Pi image** workflow (Actions tab), push a commit
+to an `ng/…` branch with `[build image]` in the commit message (image as workflow
+artifact), or push a tag `v*` to create a release with the image attached. It runs on a native arm64 runner and
 takes about 30-60 minutes.
 
 Locally (Linux with Docker, about 15 GB free disk space; arm64 hosts are much faster):
@@ -120,7 +141,7 @@ after the Lite stages:
 | `01-svxlink` | builds SVXLink from source, keeps only the runtime libraries |
 | `02-sounds` | OpenRepeater voice prompts |
 | `03-webui` | installs this web UI, database defaults (one USB sound card port), nginx (HTTPS), PHP, sudo rule for `orp_helper` |
-| `04-system` | first-boot service (TLS certificate), audio board mixer init, ALSA card order, log rotation, journal size, motd |
+| `04-system` | first-boot service (TLS certificate), audio board mixer init, power monitor, ALSA card order, log rotation, journal size, motd |
 
 ## Development
 

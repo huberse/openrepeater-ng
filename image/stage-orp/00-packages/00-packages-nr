@@ -4,7 +4,7 @@ sqlite3
 nginx ssl-cert
 php-fpm php-cli php-sqlite3 php-curl php-gd php-mbstring php-xml php-zip php-memcached
 memcached
-gpiod
+gpiod python3 python3-libgpiod
 i2c-tools
 usbutils
 chrony

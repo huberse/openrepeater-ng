@@ -1,0 +1,11 @@
+.power-badge { display: inline-block; font-size: 20px; padding: 10px 18px; border-radius: 4px; color: #fff; margin-bottom: 12px; }
+.power-badge small { color: rgba(255,255,255,.85); font-size: 13px; }
+.power-ac { background: #26b99a; }
+.power-battery { background: #e67e22; }
+.power-test .btn { margin-left: 6px; }
+.power-outputs td { vertical-align: middle !important; }
+.power-outputs .po-pin { width: 80px; }
+.power-used { margin-top: 10px; }
+.power-used .label { display: inline-block; margin: 2px; }
+#powerSave { margin-top: 12px; }
+.power-json { display: block; margin-top: 4px; white-space: normal; word-break: break-all; }

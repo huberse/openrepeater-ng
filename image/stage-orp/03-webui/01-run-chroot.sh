@@ -19,6 +19,8 @@ ln -sfn /var/log/svxlink "$WWW/log"
 install -m 755 -o root -g root "$WWW/install/scripts/orp_helper" /usr/sbin/orp_helper
 install -m 755 -o root -g root "$WWW/install/scripts/board_drivers_loader" /usr/sbin/board_drivers_loader
 install -m 755 -o root -g root "$WWW/install/scripts/orp_hat" /usr/sbin/orp_hat
+install -m 755 -o root -g root "$WWW/install/scripts/orp_powermon" /usr/sbin/orp_powermon
+install -d -m 755 /etc/openrepeater/power-hook.d
 rm -rf "$WWW/install" "$WWW/README.md"
 
 # --- database defaults for a fresh image ---
@@ -41,7 +43,11 @@ SQL
 chown -R www-data:www-data "$WWW" /var/lib/openrepeater /etc/svxlink \
 	/usr/share/svxlink/events.d /usr/share/svxlink/modules.d /usr/share/svxlink/sounds
 chmod 775 /var/lib/openrepeater/db
-chown root:root /usr/sbin/orp_helper /usr/sbin/board_drivers_loader /usr/sbin/orp_hat
+chown root:root /usr/sbin/orp_helper /usr/sbin/board_drivers_loader /usr/sbin/orp_hat /usr/sbin/orp_powermon
+# power monitor config: written in place by the web UI, read by the svxlink user
+echo '{"enabled": false}' > /etc/openrepeater/powermon.json
+chown www-data:www-data /etc/openrepeater/powermon.json
+chmod 644 /etc/openrepeater/powermon.json
 chown www-data:www-data /etc/openrepeater/useroptions.conf
 
 # Web server user: audio (mixer), video (vcgencmd), adm (read logs), svxlink group
