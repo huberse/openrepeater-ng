@@ -22,8 +22,11 @@ class BoardPresets {
 
 
 
-	private function orp_helper_call($section, $subfunc) {
-		return shell_exec( "sudo /usr/sbin/orp_helper " . escapeshellarg(trim($section)) . " " . escapeshellarg(trim($subfunc)) );
+	// Each argument is escaped separately
+	private function orp_helper_call($section, ...$args) {
+		$cmd = "sudo /usr/sbin/orp_helper " . escapeshellarg(trim($section));
+		foreach ($args as $arg) { $cmd .= " " . escapeshellarg(trim((string)$arg)); }
+		return shell_exec($cmd);
 	}
 
 
@@ -80,8 +83,7 @@ class BoardPresets {
 		# Loop through mixer settings by device, then settings and update ALSA settings
 		foreach ($this->selectedBoardArray['alsa_settings'] as $current_alsa_dev => $curr_alsa_dev_values) {		
 			foreach ($curr_alsa_dev_values as $device_setting => $device_value) {
-				$alsa_args = '"' . $device_setting . '" "' . $device_value . '" ' . $current_alsa_dev;
-				$this->orp_helper_call('set_mixer', $alsa_args);
+				$this->orp_helper_call('set_mixer', $device_setting, $device_value, $current_alsa_dev);
 			}		
 		}
 	}

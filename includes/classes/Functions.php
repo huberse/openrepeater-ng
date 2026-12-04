@@ -57,10 +57,19 @@ class Functions {
 
 	public function write_config($data, $filename, $format = 'text') {
 
+		$userHeader = '';
 		if ($format == 'ini') {
+			// Hand-written options from the web UI (Custom Config) win over generated values
+			if ($filename == 'svxlink.conf' || strpos($filename, 'Module') === 0) {
+				$merged = SVXLinkUserOptions::apply($data, $filename == 'svxlink.conf');
+				if ($merged !== $data) {
+					$userHeader = '# Includes custom settings from ' . SVXLinkUserOptions::path() . "\n\n";
+				}
+				$data = $merged;
+			}
 			$data = $this->build_ini($data); // Convert Array to INI format
 		}
-		$file_output = $this->orpFileHeader . $data;
+		$file_output = $this->orpFileHeader . $userHeader . $data;
 
 		switch ($filename) {
 		case "svxlink.conf":

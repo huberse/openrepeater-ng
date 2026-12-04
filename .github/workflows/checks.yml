@@ -20,6 +20,6 @@ jobs:
 
       - name: Shell scripts
         run: |
-          for f in install/scripts/orp_helper image/build.sh image/stage-orp/*.sh image/stage-orp/*/*.sh image/stage-orp/*/files/*.sh; do
+          for f in install/scripts/orp_helper install/scripts/orp_hat image/build.sh image/stage-orp/*.sh image/stage-orp/*/*.sh image/stage-orp/*/files/*.sh; do
             bash -n "$f" || exit 1
           done

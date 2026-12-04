@@ -1,0 +1,12 @@
+[Unit]
+Description=OpenRepeater audio board mixer defaults (once after enabling a board)
+After=sound.target alsa-restore.service
+Before=svxlink.service
+ConditionPathExists=/var/lib/openrepeater/hat-init-pending
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/orp_hat init
+
+[Install]
+WantedBy=multi-user.target

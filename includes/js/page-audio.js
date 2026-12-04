@@ -8,6 +8,35 @@ var mixerSendTimers = {};
 
 $(function() {
 	loadCards();
+	loadBoard();
+
+	$('#boardSelect').on('change', updateBoardForm);
+
+	$('#boardForm').on('submit', function(e) {
+		e.preventDefault();
+		var $btn = $('#boardApply').prop('disabled', true);
+		$.post(mixerAjax, {
+			action: 'board_set',
+			board: $('#boardSelect').val(),
+			configure_port: $('#boardConfigurePort').is(':checked') ? '1' : '0',
+			sql_active: $('#boardSqlActive').val()
+		}, function(res) {
+			if (checkLogin(res)) { return; }
+			if (res.status !== 'success') {
+				orpNotify('error', mixerText.error, res.msg || mixerText.errorText);
+				return;
+			}
+			orpNotify('success', mixerText.boardApplied, res.port_updated ? mixerText.boardPortUpdated : (res.reboot_required ? mixerText.boardReboot : ''));
+			if (res.port_updated && typeof rebuildActive === 'function') { rebuildActive(); }
+			renderBoard(res);
+		}, 'json').always(function() { $btn.prop('disabled', false); });
+	});
+
+	$('#boardReboot').on('click', function() {
+		if (!confirm(mixerText.boardRebootConfirm)) { return; }
+		$(this).prop('disabled', true).html('<i class="fa fa-spinner fa-spin"></i> ' + escapeHtml(mixerText.boardRebooting));
+		$.post('/functions/ajax_system.php', { post_service: 'system', post_option: 'restart' });
+	});
 
 	$('#mixerReload').on('click', function() {
 		if (mixerCurrentCard !== null) { loadControls(mixerCurrentCard); } else { loadCards(); }
@@ -266,6 +295,11 @@ function updateHints(controls) {
 		if (/auto gain/i.test(ctl.name) && ctl.playback && ctl.playback.switch && ctl.playback.on) {
 			hints.push(mixerText.hintAgc);
 		}
+		// WM8960 (µSvxCard): analog paths from the inputs straight to the output mixer
+		if (/Output Mixer (Boost Bypass|[LR]INPUT3)$/.test(ctl.name) && ctl.playback && ctl.playback.switch && ctl.playback.on
+			&& hints.indexOf(mixerText.hintBypass) < 0) {
+			hints.push(mixerText.hintBypass);
+		}
 	});
 	$('#mixerHints').html(hints.map(function(h) {
 		return '<div class="alert alert-warning mixer-hint"><i class="fa fa-exclamation-triangle"></i> ' + escapeHtml(h) + '</div>';
@@ -277,4 +311,34 @@ function escapeHtml(s) {
 	return String(s).replace(/[&<>"']/g, function(c) {
 		return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
 	});
+}
+
+
+/* Audio interface board (I2S HAT) */
+
+function loadBoard() {
+	$.getJSON(mixerAjax, { action: 'board_get' }, function(res) {
+		if (checkLogin(res)) { return; }
+		if (res.status === 'success') { renderBoard(res); }
+	});
+}
+
+function renderBoard(st) {
+	var names = mixerText.boardNames;
+	if (st.board !== 'unknown') { $('#boardSelect').val(st.board); }
+	updateBoardForm();
+	var html = '<p><strong>' + escapeHtml(mixerText.boardConfigured) + ':</strong> ' + escapeHtml(names[st.board] || st.board)
+		+ ' &nbsp; <strong>' + escapeHtml(mixerText.boardDetected) + ':</strong> ' + escapeHtml(names[st.detected] || st.detected) + '</p>';
+	if (st.reboot_required) {
+		html += '<div class="alert alert-warning"><i class="fa fa-exclamation-triangle"></i> ' + escapeHtml(mixerText.boardReboot) + '</div>';
+		if (st.init_pending) { html += '<p class="text-muted">' + escapeHtml(mixerText.boardInitPending) + '</p>'; }
+	} else if (st.board !== 'none') {
+		html += '<div class="alert alert-success"><i class="fa fa-check"></i> ' + escapeHtml(mixerText.boardOk) + '</div>';
+	}
+	$('#boardStatus').html(html);
+	$('#boardReboot').toggle(!!st.reboot_required);
+}
+
+function updateBoardForm() {
+	$('.board-port-options').toggle($('#boardSelect').val() !== 'none');
 }

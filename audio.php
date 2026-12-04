@@ -63,6 +63,51 @@ foreach ((array)$Database->get_ports() as $port) {
             <div class="row">
               <div class="col-md-12 col-xs-12">
                 <div class="x_panel">
+                  <div class="x_title"><h4><i class="fa fa-microchip"></i> <?=_('Audio Interface Board')?></h4></div>
+                  <div class="x_content">
+                    <p class="text-muted"><?=_('USB sound cards work without any setting here. Boards on the GPIO header (I2S) must be enabled before they show up as a sound card. This needs a reboot.')?></p>
+                    <div id="boardStatus" class="board-status"><i class="fa fa-spinner fa-spin"></i></div>
+                    <form id="boardForm" class="form-horizontal">
+                      <div class="form-group">
+                        <label class="control-label col-md-3 col-sm-3 col-xs-12" for="boardSelect"><?=_('Board')?></label>
+                        <div class="col-md-5 col-sm-6 col-xs-12">
+                          <select id="boardSelect" class="form-control">
+                            <option value="none"><?=_('None (USB sound card)')?></option>
+                            <option value="usvxcard">F5SWB/F8ASB µSvxCard (WM8960)</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div class="board-port-options">
+                        <div class="form-group">
+                          <div class="col-md-offset-3 col-md-9 col-sm-offset-3 col-sm-9 col-xs-12">
+                            <label><input type="checkbox" id="boardConfigurePort" checked> <?=_('Also set up Port 1 for this board (audio plughw:0, PTT GPIO 17, squelch GPIO 23)')?></label>
+                          </div>
+                        </div>
+                        <div class="form-group">
+                          <label class="control-label col-md-3 col-sm-3 col-xs-12" for="boardSqlActive"><?=_('Squelch input active')?></label>
+                          <div class="col-md-5 col-sm-6 col-xs-12">
+                            <select id="boardSqlActive" class="form-control">
+                              <option value="high"><?=_('High (3.3 V = squelch open)')?></option>
+                              <option value="low"><?=_('Low (0 V = squelch open)')?></option>
+                            </select>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="form-group">
+                        <div class="col-md-offset-3 col-md-9 col-sm-offset-3 col-sm-9 col-xs-12">
+                          <button id="boardApply" type="submit" class="btn btn-primary"><i class="fa fa-check"></i> <?=_('Apply')?></button>
+                          <button id="boardReboot" type="button" class="btn btn-warning" style="display:none;"><i class="fa fa-power-off"></i> <?=_('Reboot now')?></button>
+                        </div>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="row">
+              <div class="col-md-12 col-xs-12">
+                <div class="x_panel">
                   <div class="x_title"><h4><?=_('Notes')?></h4></div>
                   <div class="x_content">
                     <ul>
@@ -95,7 +140,18 @@ foreach ((array)$Database->get_ports() as $port) {
 		error: '<?=_('Error')?>',
 		errorText: '<?=_('The mixer setting could not be changed.')?>',
 		hintLoopback: '<?=_('"Mic" playback is switched on. RX audio is routed straight back to the output and may be transmitted.')?>',
-		hintAgc: '<?=_('"Auto Gain Control" is on. For repeater use it should normally be off.')?>'
+		hintAgc: '<?=_('"Auto Gain Control" is on. For repeater use it should normally be off.')?>',
+		hintBypass: '<?=_('An analog bypass switch (input to output mixer) is on. RX audio is routed straight to the output and may be transmitted.')?>',
+		boardNames: { none: '<?=_('None')?>', usvxcard: 'µSvxCard (WM8960)', unknown: '<?=_('Unknown')?>' },
+		boardConfigured: '<?=_('Configured')?>',
+		boardDetected: '<?=_('Detected sound card')?>',
+		boardReboot: '<?=_('Reboot required to activate the change.')?>',
+		boardInitPending: '<?=_('Mixer defaults for the board are applied at the next boot.')?>',
+		boardOk: '<?=_('Board is active.')?>',
+		boardApplied: '<?=_('Board setting saved')?>',
+		boardPortUpdated: '<?=_('Port 1 was updated. Rebuild the configuration and reboot.')?>',
+		boardRebootConfirm: '<?=_('Reboot the repeater now? It is offline for about a minute.')?>',
+		boardRebooting: '<?=_('Rebooting...')?>'
 	};
 </script>
 

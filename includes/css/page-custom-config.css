@@ -1,0 +1,14 @@
+.uo-editor {
+	font-family: "DejaVu Sans Mono", Menlo, Consolas, monospace;
+	font-size: 13px;
+	line-height: 1.45;
+	min-height: 480px;
+	resize: vertical;
+	tab-size: 4;
+	white-space: pre;
+	overflow: auto;
+}
+.uo-state { margin-top: 6px; }
+.uo-state.uo-dirty { color: #c9302c; font-weight: bold; }
+.uo-help pre { font-size: 12px; }
+.uo-sections { padding-left: 18px; }

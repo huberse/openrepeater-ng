@@ -8,7 +8,7 @@ A refreshed build of [OpenRepeater](https://github.com/OpenRepeater/openrepeater
 | OS | Raspberry Pi OS Lite 64-bit, Debian 13 "Trixie" |
 | Repeater controller | [SVXLink](https://github.com/sm0svx/svxlink) 26.05.2, built from source |
 | Web stack | nginx, PHP 8.4, SQLite |
-| Radio interface | USB sound card (CM108 style, PTT/COS via HID) or GPIO via libgpiod |
+| Radio interface | USB sound card (CM108 style, PTT/COS via HID), µSvxCard (WM8960 HAT) or GPIO via libgpiod |
 
 The result is a ready-to-flash SD card image (`.img.xz`).
 
@@ -21,6 +21,12 @@ The result is a ready-to-flash SD card image (`.img.xz`).
 - **Audio Levels page**: ALSA mixer in the browser. Sliders for playback/capture with dB
   read-out, switches, enum controls, hints for typical USB sound card mistakes, and
   "Save as Boot Default".
+- **µSvxCard support**: the F5SWB/F8ASB µSvxCard (WM8960 codec, same as the Seeed 2-mic
+  voicecard) can be switched on under *Audio Levels → Audio Interface Board*. It uses the
+  `wm8960-soundcard` overlay from the Raspberry Pi kernel, so no DKMS driver has to be built.
+- **Custom Config**: an editor for `/etc/openrepeater/useroptions.conf`. Its SVXLink settings
+  are merged into the generated configuration on every rebuild and win over the generated
+  values, so changes elsewhere in the UI never remove them. It is part of backups.
 - **GPIO through libgpiod**: header pins 0-53 are configured as `PTT_TYPE=GPIOD` /
   `SQL_DET=GPIOD`. The old sysfs interface does not work with current Pi kernels.
 - **Security fixes**: shell arguments to the root helper are escaped and whitelisted, the
@@ -52,6 +58,41 @@ The image is set up for one port:
 Set the levels under **Audio Levels**: "Mic" capture for RX audio, "Speaker" playback for TX
 audio, "Mic" playback switch off, "Auto Gain Control" off.
 
+### µSvxCard
+
+1. *Audio Levels → Audio Interface Board*: choose **µSvxCard**, keep "Also set up Port 1"
+   checked, choose the squelch polarity, *Apply*, then *Reboot now*.
+2. After the reboot the board is ALSA card 0 (`seeed2micvoicec`, on-board audio is switched
+   off). Mixer defaults for a radio interface are applied once on that boot: LINPUT1/RINPUT1
+   to the ADC, DAC to headphone and speaker outputs, analog bypass off.
+3. Port 1 uses `plughw:0`, PTT GPIO 17 and squelch GPIO 23. Click *Rebuild*, then fine-tune
+   the levels on the same page.
+
+The board settings live in a marked block at the end of `/boot/firmware/config.txt`
+(`/usr/sbin/orp_hat` writes it, a backup is kept as `config.txt.orp-bak`).
+
+### Custom SVXLink settings
+
+*Custom Config* in the menu. Example:
+
+```ini
+[RX_Port1]
+SQL_DELAY=50
+
+[ORP_FullDuplexLogic_Port1]
+MODULES+=ModuleMetarInfo
+SHORT_IDENT_INTERVAL=
+
+[ModuleMetarInfo]
+NAME=MetarInfo
+ID=5
+AIRPORTS=LSZH,LSGG
+```
+
+`KEY=VALUE` sets a value, `KEY+=VALUE` appends to a list, `KEY=` removes a generated key.
+Sections that the UI does not generate are added to `svxlink.conf`. The file is only
+saved if every line is valid.
+
 ## Building the image
 
 On GitHub, run the **Build Raspberry Pi image** workflow (Actions tab), or push a tag
@@ -79,7 +120,7 @@ after the Lite stages:
 | `01-svxlink` | builds SVXLink from source, keeps only the runtime libraries |
 | `02-sounds` | OpenRepeater voice prompts |
 | `03-webui` | installs this web UI, database defaults (one USB sound card port), nginx (HTTPS), PHP, sudo rule for `orp_helper` |
-| `04-system` | first-boot service (TLS certificate), ALSA card order, log rotation, journal size, motd |
+| `04-system` | first-boot service (TLS certificate), audio board mixer init, ALSA card order, log rotation, journal size, motd |
 
 ## Development
 

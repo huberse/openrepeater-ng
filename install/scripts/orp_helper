@@ -57,7 +57,7 @@ function display_help {
 	echo ""
 	echo "USAGE: orp_helper [service] [option]"
 	echo "[service] options:"
-	echo "svxlink|system|info|www|audio|set_mixer|alsa|network|pty|gps|docker"
+	echo "svxlink|system|info|www|audio|set_mixer|alsa|hat|network|pty|gps|docker"
 	echo "drivers"
 }
 
@@ -153,10 +153,13 @@ function audio_channels_out  {
 }
 
 function set_mixer {
+	# $2 is split on purpose (e.g. "80% unmute"), but must not contain options
+	[[ "$2" =~ ^[A-Za-z0-9%.,+\ _-]+$ && "$2" != -* ]] || { echo "INVALID VALUE"; exit 1; }
 	if [ -n "$3" ]; then
-		amixer -c$3 set "$1" $2
+		[[ "$3" =~ ^[A-Za-z0-9_]+$ ]] || { echo "INVALID CARD"; exit 1; }
+		amixer -c "$3" -- set "$1" $2
 	else
-		amixer set "$1" $2
+		amixer -- set "$1" $2
 	fi
 }
 
@@ -400,6 +403,13 @@ while :; do
 			elif [ "$2" == "restore" ]; then alsamixer_restore "$3"
 			elif [ "$2" == "store" ]; then alsamixer_store
 			else echo "INVALID OPTION"; echo "USAGE: orp_helper alsa (backup|restore|store) [path]"
+			fi
+			exit;;
+        hat)
+			# Audio boards (I2S HATs) in /boot/firmware/config.txt, see /usr/sbin/orp_hat
+			if [ "$2" == "get" ]; then /usr/sbin/orp_hat get
+			elif [ "$2" == "set" ] && [[ "$3" =~ ^(none|usvxcard)$ ]]; then /usr/sbin/orp_hat set "$3"
+			else echo "INVALID OPTION"; echo "USAGE: orp_helper hat (get|set none|set usvxcard)"
 			fi
 			exit;;
         network)

@@ -70,6 +70,11 @@ class BackupRestore {
 		// Backup of ALSA settings
 		exec('sudo /usr/sbin/orp_helper alsa backup ' . escapeshellarg($this->archive_build_dir . $this->alsa_state_file));
 
+		// Custom SVXLink config (useroptions.conf)
+		if (file_exists(SVXLinkUserOptions::path())) {
+			copy(SVXLinkUserOptions::path(), $this->archive_build_dir . 'useroptions.conf');
+		}
+
 		// Add build files to archive, including sounds, then package as ORP file
 		$this->build_archive();
 
@@ -209,6 +214,12 @@ class BackupRestore {
 			exec('sudo /usr/sbin/orp_helper alsa restore ' . escapeshellarg($this->backup_restore_dir . $this->alsa_state_file));
 		}
 
+		// Custom SVXLink config (only if valid, it is merged into every rebuild)
+		$restore_useroptions = $this->backup_restore_dir . 'useroptions.conf';
+		if (file_exists($restore_useroptions)) {
+			SVXLinkUserOptions::save(file_get_contents($restore_useroptions));
+		}
+
 		// Empty affected DB tables and import SQL file to DB.
 		$sql_file = $this->backup_restore_dir . $this->backup_db_file;
 		$this->Database->db_import( $this->db_tables, $sql_file );
@@ -240,6 +251,10 @@ class BackupRestore {
 
 			if ( file_exists($this->archive_build_dir . $this->alsa_state_file) ) {
 				$archive->addFile($this->archive_build_dir . $this->alsa_state_file, $this->alsa_state_file); // alsamixer backup
+			}
+
+			if ( file_exists($this->archive_build_dir . 'useroptions.conf') ) {
+				$archive->addFile($this->archive_build_dir . 'useroptions.conf', 'useroptions.conf'); // custom SVXLink config
 			}
 
 			$archive->buildFromDirectory($this->orp_sounds_dir); // Sounds

@@ -22,6 +22,59 @@ function respond($data) {
 	exit;
 }
 
+// I2S audio boards that can be enabled from the UI (see install/scripts/orp_hat)
+const AUDIO_BOARDS = [
+	'none' => null,
+	'usvxcard' => [
+		'label' => 'F5SWB/F8ASB µSvxCard (WM8960)',
+		'card_id' => 'seeed2micvoicec',
+		'audio' => 'alsa:plughw:0|0',  // on-board audio is switched off, so the board is card 0
+		'ptt_gpio' => '17',
+		'sql_gpio' => '23',
+	],
+];
+
+// Configured board (config.txt), whether a reboot is pending and whether the card is present
+function board_state($mixer) {
+	$out = trim((string)shell_exec('sudo /usr/sbin/orp_helper hat get 2>/dev/null'));
+	$parts = explode(' ', $out);
+	$board = isset(AUDIO_BOARDS[$parts[0]]) ? $parts[0] : 'unknown';
+	$present = [];
+	foreach ($mixer->get_cards() as $c) { $present[] = $c['id']; }
+	$detected = 'none';
+	foreach (AUDIO_BOARDS as $key => $def) {
+		if ($def && in_array($def['card_id'], $present, true)) { $detected = $key; }
+	}
+	return [
+		'board' => $board,
+		'detected' => $detected,
+		'init_pending' => in_array('pending', $parts, true),
+		'reboot_required' => ($board !== 'unknown' && $board !== $detected),
+	];
+}
+
+// Point port 1 at the board: audio device, PTT and squelch GPIO
+function configure_board_port($def, $sqlActive) {
+	$db = new Database();
+	$ports = $db->get_ports();
+	$port = $ports[1] ?? ['portNum' => 1, 'portLabel' => 'Port 1', 'portEnabled' => 1, 'portDuplex' => 'full', 'linkGroup' => [1]];
+	$port = (array)$port;
+	foreach (['hidrawDev', 'hidrawRX_cos', 'hidrawRX_cos_invert', 'hidrawTX_ptt', 'hidrawTX_ptt_invert', 'serialDev', 'serialRX_cos', 'serialRX_cos_invert', 'serialTX_ptt', 'serialTX_ptt_invert'] as $k) {
+		unset($port[$k]);
+	}
+	$port['portNum'] = 1;
+	$port['rxAudioDev'] = $def['audio'];
+	$port['txAudioDev'] = $def['audio'];
+	$port['portType'] = 'GPIO';
+	$port['rxMode'] = 'cos';
+	$port['rxGPIO'] = $def['sql_gpio'];
+	$port['rxGPIO_active'] = $sqlActive;
+	$port['txGPIO'] = $def['ptt_gpio'];
+	$port['txGPIO_active'] = 'high';
+	$db->update_ports_table([1 => $port]);
+	$db->set_update_flag(true);
+}
+
 $action = $_REQUEST['action'] ?? '';
 
 try {
@@ -72,6 +125,24 @@ try {
 		case 'store':
 			if ($_SERVER['REQUEST_METHOD'] !== 'POST') { respond(['status' => 'error', 'msg' => 'POST required']); }
 			respond(['status' => $mixer->store() ? 'success' : 'error']);
+
+		case 'board_get':
+			respond(['status' => 'success'] + board_state($mixer));
+
+		case 'board_set':
+			if ($_SERVER['REQUEST_METHOD'] !== 'POST') { respond(['status' => 'error', 'msg' => 'POST required']); }
+			$board = $_POST['board'] ?? '';
+			if (!isset(AUDIO_BOARDS[$board])) { respond(['status' => 'error', 'msg' => 'invalid board']); }
+			$out = trim((string)shell_exec('sudo /usr/sbin/orp_helper hat set ' . escapeshellarg($board) . ' 2>&1'));
+			if ($out !== 'OK') { respond(['status' => 'error', 'msg' => 'orp_hat: ' . $out]); }
+
+			$portUpdated = false;
+			if ($board !== 'none' && ($_POST['configure_port'] ?? '') === '1') {
+				$sqlActive = (($_POST['sql_active'] ?? '') === 'low') ? 'low' : 'high';
+				configure_board_port(AUDIO_BOARDS[$board], $sqlActive);
+				$portUpdated = true;
+			}
+			respond(['status' => 'success', 'port_updated' => $portUpdated] + board_state($mixer));
 
 		default:
 			respond(['status' => 'error', 'msg' => 'unknown action']);

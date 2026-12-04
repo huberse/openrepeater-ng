@@ -18,6 +18,7 @@ ln -sfn /var/log/svxlink "$WWW/log"
 # Root-owned helper scripts (www-data may only execute them through sudo)
 install -m 755 -o root -g root "$WWW/install/scripts/orp_helper" /usr/sbin/orp_helper
 install -m 755 -o root -g root "$WWW/install/scripts/board_drivers_loader" /usr/sbin/board_drivers_loader
+install -m 755 -o root -g root "$WWW/install/scripts/orp_hat" /usr/sbin/orp_hat
 rm -rf "$WWW/install" "$WWW/README.md"
 
 # --- database defaults for a fresh image ---
@@ -40,7 +41,8 @@ SQL
 chown -R www-data:www-data "$WWW" /var/lib/openrepeater /etc/svxlink \
 	/usr/share/svxlink/events.d /usr/share/svxlink/modules.d /usr/share/svxlink/sounds
 chmod 775 /var/lib/openrepeater/db
-chown root:root /usr/sbin/orp_helper /usr/sbin/board_drivers_loader
+chown root:root /usr/sbin/orp_helper /usr/sbin/board_drivers_loader /usr/sbin/orp_hat
+chown www-data:www-data /etc/openrepeater/useroptions.conf
 
 # Web server user: audio (mixer), video (vcgencmd), adm (read logs), svxlink group
 for g in audio video adm svxlink; do
