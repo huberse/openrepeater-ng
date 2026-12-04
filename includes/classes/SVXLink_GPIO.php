@@ -26,6 +26,10 @@ class SVXLink_GPIO {
 		
 		// Loop through each GPIO in database and assign to appropriate arrays
 		foreach ($this->gpioArray as $key => $val) {	
+			// On-board pins are requested by SVXLink through libgpiod and must not be
+			// exported via sysfs (an exported line is busy for gpiod).
+			if ( SVXLink::is_gpiod_pin($this->gpioArray[$key]['gpio_num']) ) { continue; }
+
 			if ($this->gpioArray[$key]['direction'] == "in") {
 				if ($this->gpioArray[$key]['active'] == "low") {
 					$this->gpioInLowArray[] = $this->gpioArray[$key]['gpio_num'];		

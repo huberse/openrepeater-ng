@@ -14,6 +14,10 @@ class SVXLink {
 	public $macros = array();
 	public $location;
 	private $web_path = '/var/www/openrepeater/';
+	// GPIO chip of the Raspberry Pi 4 header pins (pinctrl-bcm2711)
+	const GPIOD_CHIP = 'gpiochip0';
+	const GPIOD_MAX_LINE = 53;
+
 	public $logicFullPrefix = 'ORP_FullDuplexLogic_Port';
 	public $logicHalfPrefix = 'ORP_HalfDuplexLogic_Port';
 	public $configFileArray = []; // Array of written config files
@@ -112,6 +116,12 @@ class SVXLink {
 	# Build Local RX Port
 	###############################################
 
+	// Pins of the SoC GPIO controller are driven via libgpiod, higher numbers
+	// (legacy sysfs numbers of expander chips) still use the sysfs interface.
+	public static function is_gpiod_pin($pin) {
+		return is_numeric($pin) && (int)$pin >= 0 && (int)$pin <= self::GPIOD_MAX_LINE;
+	}
+
 	public function build_rx($curPort, $curPortType = 'GPIO') {
 		$audio_dev = explode("|", $this->portsArray[$curPort]['rxAudioDev']);
 
@@ -136,8 +146,20 @@ class SVXLink {
 			// COS Squelch Mode
 			switch ($curPortType) {
 			case 'GPIO':
-				$rx_array['RX_Port'.$curPort]['SQL_DET'] = 'GPIO';
-				$rx_array['RX_Port'.$curPort]['GPIO_SQL_PIN'] = 'gpio' . $this->portsArray[$curPort]['rxGPIO'];
+				$rxPin = $this->portsArray[$curPort]['rxGPIO'];
+				if ( self::is_gpiod_pin($rxPin) ) {
+					// On-board GPIO via libgpiod (character device). The sysfs interface
+					// no longer works with current Raspberry Pi kernels.
+					$activeLow = ( strtolower($this->portsArray[$curPort]['rxGPIO_active'] ?? 'high') == 'low' ) ? '!' : '';
+					$rx_array['RX_Port'.$curPort]['SQL_DET'] = 'GPIOD';
+					$rx_array['RX_Port'.$curPort]['SQL_GPIOD_CHIP'] = self::GPIOD_CHIP;
+					$rx_array['RX_Port'.$curPort]['SQL_GPIOD_LINE'] = $activeLow . (int)$rxPin;
+					$rx_array['RX_Port'.$curPort]['SQL_GPIOD_BIAS'] = ($activeLow ? 'PULLUP' : 'PULLDOWN');
+				} else {
+					// Legacy sysfs GPIO (e.g. pins on I2C expanders)
+					$rx_array['RX_Port'.$curPort]['SQL_DET'] = 'GPIO';
+					$rx_array['RX_Port'.$curPort]['GPIO_SQL_PIN'] = 'gpio' . $rxPin;
+				}
 				$rx_array['RX_Port'.$curPort]['SQL_HANGTIME'] = '10';
 				break;
 
@@ -220,9 +242,17 @@ class SVXLink {
 
 		switch ($curPortType) {
 		case 'GPIO':
-			$tx_array['TX_Port'.$curPort]['PTT_TYPE'] = 'GPIO';
-			$tx_array['TX_Port'.$curPort]['PTT_PORT'] = 'GPIO';
-			$tx_array['TX_Port'.$curPort]['PTT_PIN'] = 'gpio'.$this->portsArray[$curPort]['txGPIO'];
+			$txPin = $this->portsArray[$curPort]['txGPIO'];
+			if ( self::is_gpiod_pin($txPin) ) {
+				$activeLow = ( strtolower($this->portsArray[$curPort]['txGPIO_active'] ?? 'high') == 'low' ) ? '!' : '';
+				$tx_array['TX_Port'.$curPort]['PTT_TYPE'] = 'GPIOD';
+				$tx_array['TX_Port'.$curPort]['PTT_GPIOD_CHIP'] = self::GPIOD_CHIP;
+				$tx_array['TX_Port'.$curPort]['PTT_GPIOD_LINE'] = $activeLow . (int)$txPin;
+			} else {
+				$tx_array['TX_Port'.$curPort]['PTT_TYPE'] = 'GPIO';
+				$tx_array['TX_Port'.$curPort]['PTT_PORT'] = 'GPIO';
+				$tx_array['TX_Port'.$curPort]['PTT_PIN'] = 'gpio'.$txPin;
+			}
 			break;
 
 		case 'HiDraw':
