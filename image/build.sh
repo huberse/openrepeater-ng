@@ -28,6 +28,8 @@ fi
 # --- OpenRepeater stage (the Docker build only sees the pi-gen tree) ---
 rm -rf "$PIGEN_DIR/stage-orp"
 cp -a "$SCRIPT_DIR/stage-orp" "$PIGEN_DIR/stage-orp"
+# only export the final OpenRepeater image, not the plain Lite image of stage2
+rm -f "$PIGEN_DIR/stage2/EXPORT_IMAGE" "$PIGEN_DIR/stage2/EXPORT_NOOBS"
 
 # Web UI payload: repository content without build/dev files
 WEBUI_DIR="$PIGEN_DIR/stage-orp/03-webui/files/webui"

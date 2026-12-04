@@ -41,6 +41,7 @@ jobs:
           ORP_BUILD_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('{0}-{1}', github.ref_name, github.sha) }}
         run: |
           # branch names may contain "/", keep the file name clean
+          if [ "${{ github.ref_type }}" != "tag" ]; then ORP_BUILD_VERSION="$(date -u +%Y%m%d)-${GITHUB_SHA::7}"; fi
           export ORP_BUILD_VERSION="$(echo "$ORP_BUILD_VERSION" | tr '/' '-' | cut -c1-40)"
           sudo --preserve-env=SVXLINK_VERSION,WPA_COUNTRY,ORP_BUILD_VERSION ./image/build.sh
           ls -lh image/deploy
