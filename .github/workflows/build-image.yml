@@ -11,8 +11,8 @@ on:
         default: "DE"
   push:
     tags: ["v*"]
-    # test builds: commit with "[build image]" in the message on an ng/... branch
-    branches: ["ng/**"]
+    # test builds: commit with "[build image]" in the message on main or an ng/... branch
+    branches: ["main", "ng/**"]
 
 permissions:
   contents: write

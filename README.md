@@ -137,7 +137,7 @@ shutdown. With these, the boot and shutdown timers in the HMI are no longer need
 ## Building the image
 
 On GitHub, run the **Build Raspberry Pi image** workflow (Actions tab), push a commit
-to an `ng/…` branch with `[build image]` in the commit message (image as workflow
+to `main` or an `ng/…` branch with `[build image]` in the commit message (image as workflow
 artifact), or push a tag `v*` to create a release with the image attached. It runs on a native arm64 runner and
 takes about 30-60 minutes.
 
