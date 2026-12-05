@@ -8,6 +8,7 @@ ConditionPathExists=/usr/local/sbin/orp-firstboot
 Type=oneshot
 ExecStart=/usr/local/sbin/orp-firstboot
 RemainAfterExit=yes
+TimeoutStartSec=120
 
 [Install]
 WantedBy=multi-user.target
