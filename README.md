@@ -52,8 +52,8 @@ The result is a ready-to-flash SD card image (`.img.xz`).
    The browser warns about the self-signed certificate; accept it.
 4. Log in with **admin / openrepeater**, run the setup wizard, then change the password.
 
-SSH (if not configured in Imager): user `orp`, password `openrepeater`. You must change it
-at the first login.
+SSH (if not configured in Imager): user `orp`, password `openrepeater`. Every login shows
+a warning until you change it with `passwd`.
 
 ### USB sound card defaults
 

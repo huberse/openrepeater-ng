@@ -1,0 +1,10 @@
+[Unit]
+Description=OpenRepeater: check for the default login password
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/orp-pwcheck
+
+[Install]
+WantedBy=multi-user.target
