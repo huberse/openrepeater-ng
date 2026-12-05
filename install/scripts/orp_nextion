@@ -1,0 +1,441 @@
+#!/usr/bin/python3
+"""
+OpenRepeater Nextion display service
+
+Shows the repeater state on a Nextion touch display (serial, e.g. on the µSvxCard
+connector = GPIO UART) and handles its buttons:
+
+  to the display   RX/TX lamps, status text, last EchoLink/reflector connection,
+                   CPU load, IP address, power state (emergency operation),
+                   page switch when ready and at system shutdown
+  from the display button codes sent with "prints <code>,2" (or printh):
+                   refresh, shutdown, reboot, SVXLink start/stop/restart
+
+Every command is "<object>.<attr>=<value>" followed by FF FF FF.
+Config: /etc/openrepeater/nextion.json (written by the web UI).
+"""
+
+import glob
+import json
+import os
+import re
+import select
+import signal
+import socket
+import subprocess
+import sys
+import termios
+import time
+
+CONFIG = os.environ.get("ORP_NEXTION_CONFIG", "/etc/openrepeater/nextion.json")
+SVXLINK_LOG = os.environ.get("ORP_SVXLINK_LOG", "/var/log/svxlink")
+POWER_STATE = os.environ.get("ORP_POWERMON_STATE", "/run/orp-powermon/state.json")
+HELPER = os.environ.get("ORP_NEXTION_HELPER", "sudo -n /usr/sbin/orp_helper")
+TERM = b"\xff\xff\xff"
+
+DEFAULTS = {
+    "enabled": False,
+    "port": "/dev/serial0",
+    "baud": 9600,
+    "radio_port": 1,           # SVXLink RX_Port<N>/TX_Port<N> shown on the lamps
+    "objects": {               # empty = not sent
+        "rx": "brx.val",
+        "tx": "btx.val",
+        "status": "tstatus.txt",
+        "connection": "tconnection.txt",
+        "cpu": "jcpu.val",
+        "ip": "tip.txt",
+        "temp": "",
+        "power": "",
+        "time": "",
+    },
+    "page_ready": "Main",      # sent when SVXLink is running (empty = none)
+    "page_shutdown": "Safe",   # sent when the system powers off (empty = none)
+    "buttons": [
+        {"code": 42, "action": "refresh"},
+        {"code": 99, "action": "shutdown"},
+    ],
+    "texts": {
+        "started": "Repeater started",
+        "stopped": "Repeater stopped",
+        "battery": "ON BATTERY",
+        "mains": "Mains power restored",
+        "shutdown": "Shutting down...",
+        "reboot": "Rebooting...",
+    },
+}
+
+ACTIONS = {
+    "refresh": None,
+    "shutdown": ["system", "stop"],
+    "reboot": ["system", "restart"],
+    "svxlink_restart": ["svxlink", "restart"],
+    "svxlink_stop": ["svxlink", "stop"],
+    "svxlink_start": ["svxlink", "start"],
+}
+
+BAUDS = {2400: termios.B2400, 4800: termios.B4800, 9600: termios.B9600, 19200: termios.B19200,
+         38400: termios.B38400, 57600: termios.B57600, 115200: termios.B115200,
+         230400: termios.B230400}
+
+running = True
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def load_config():
+    cfg = json.loads(json.dumps(DEFAULTS))
+    with open(CONFIG) as f:
+        user = json.load(f)
+    for key, value in user.items():
+        if isinstance(value, dict) and isinstance(cfg.get(key), dict):
+            cfg[key].update(value)
+        else:
+            cfg[key] = value
+    cfg["baud"] = int(cfg["baud"])
+    cfg["radio_port"] = int(cfg["radio_port"])
+    cfg["buttons"] = {int(b["code"]): b["action"] for b in cfg["buttons"]
+                      if str(b.get("code", "")).strip() != "" and b.get("action") in ACTIONS}
+    return cfg
+
+
+# --------------------------------------------------------------------------
+# Serial port (plain termios, no extra Python module needed)
+# --------------------------------------------------------------------------
+
+class Serial:
+    def __init__(self, path, baud):
+        self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        if os.isatty(self.fd):
+            attrs = termios.tcgetattr(self.fd)
+            speed = BAUDS.get(baud, termios.B9600)
+            attrs[0] = 0                                                  # iflag: raw
+            attrs[1] = 0                                                  # oflag
+            attrs[2] = termios.CS8 | termios.CREAD | termios.CLOCAL       # cflag: 8N1
+            attrs[3] = 0                                                  # lflag
+            attrs[4] = attrs[5] = speed
+            attrs[6][termios.VMIN] = 0
+            attrs[6][termios.VTIME] = 0
+            termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
+            termios.tcflush(self.fd, termios.TCIOFLUSH)
+
+    def write(self, data):
+        view = memoryview(data)
+        deadline = time.time() + 2
+        while view and time.time() < deadline:
+            try:
+                n = os.write(self.fd, view)
+                view = view[n:]
+            except BlockingIOError:
+                select.select([], [self.fd], [], 0.1)
+
+    def read(self):
+        try:
+            return os.read(self.fd, 256)
+        except BlockingIOError:
+            return b""
+
+    def close(self):
+        os.close(self.fd)
+
+
+class Display:
+    def __init__(self, serial, cfg):
+        self.serial = serial
+        self.cfg = cfg
+        self.values = {}   # last value per field, sent again after a display reset
+
+    def raw(self, command):
+        self.serial.write(command.encode("latin-1", "replace") + TERM)
+
+    def set(self, field, value, force=False):
+        self.values[field] = value
+        target = (self.cfg["objects"].get(field) or "").strip()
+        if not target:
+            return
+        if target.endswith(".txt"):
+            text = str(value).replace("\\", "/").replace('"', "'").replace("\r", " ").replace("\n", " ")
+            self.raw('%s="%s"' % (target, text[:100]))
+        else:
+            self.raw("%s=%d" % (target, int(value)))
+
+    def page(self, name):
+        name = (name or "").strip()
+        if name:
+            self.raw("page %s" % name)
+
+    def resend(self):
+        for field, value in list(self.values.items()):
+            self.set(field, value)
+
+
+# --------------------------------------------------------------------------
+# Data sources
+# --------------------------------------------------------------------------
+
+class LogTail:
+    def __init__(self, path):
+        self.path = path
+        self.f = None
+        self.inode = None
+        self.buf = ""
+
+    def _open(self, seek_end):
+        try:
+            f = open(self.path, "r", encoding="utf-8", errors="replace")
+        except OSError:
+            return
+        if seek_end:
+            f.seek(0, os.SEEK_END)
+        self.f = f
+        self.inode = os.fstat(f.fileno()).st_ino
+
+    def lines(self):
+        if self.f is None:
+            self._open(seek_end=True)
+            return []
+        out = []
+        chunk = self.f.read()
+        if chunk:
+            self.buf += chunk
+            *complete, self.buf = self.buf.split("\n")
+            out = complete
+        # log rotated?
+        try:
+            st = os.stat(self.path)
+            if st.st_ino != self.inode or st.st_size < self.f.tell():
+                self.f.close()
+                self.f = None
+                self._open(seek_end=False)
+        except OSError:
+            pass
+        return out
+
+
+class CpuLoad:
+    def __init__(self):
+        self.last = self._read()
+
+    @staticmethod
+    def _read():
+        with open("/proc/stat") as f:
+            parts = [int(x) for x in f.readline().split()[1:]]
+        idle = parts[3] + (parts[4] if len(parts) > 4 else 0)
+        return sum(parts), idle
+
+    def percent(self):
+        total, idle = self._read()
+        dt, di = total - self.last[0], idle - self.last[1]
+        self.last = (total, idle)
+        return max(0, min(100, round(100 * (dt - di) / dt))) if dt > 0 else 0
+
+
+def ip_address():
+    try:
+        out = subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=5).stdout
+        ips = [ip for ip in out.split() if re.match(r"^\d+\.\d+\.\d+\.\d+$", ip)]
+        return ips[0] if ips else "no network"
+    except Exception:  # noqa: BLE001
+        return "?"
+
+
+def cpu_temp():
+    try:
+        with open("/sys/class/thermal/thermal_zone0/temp") as f:
+            return round(int(f.read()) / 1000)
+    except (OSError, ValueError):
+        return None
+
+
+def svxlink_active():
+    try:
+        return subprocess.run(["systemctl", "is-active", "--quiet", "svxlink"], timeout=5,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def power_state():
+    try:
+        with open(POWER_STATE) as f:
+            return json.load(f).get("state")
+    except (OSError, ValueError):
+        return None
+
+
+def system_stopping():
+    try:
+        out = subprocess.run(["systemctl", "is-system-running"], capture_output=True, text=True,
+                             timeout=5).stdout
+        return out.strip() == "stopping"
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def run_action(action, display, cfg):
+    log("Button action: %s" % action)
+    if action == "refresh":
+        display.set("ip", ip_address())
+        display.resend()
+        return
+    if action in ("shutdown", "reboot"):
+        display.set("status", cfg["texts"][action])
+    cmd = HELPER.split() + ACTIONS[action]
+    subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def parse_input(chunk, display, cfg):
+    """A chunk is what arrived before a short pause on the line."""
+    frames = [f for f in chunk.split(TERM) if f] if chunk.endswith(TERM) else [chunk]
+    for frame in frames:
+        if chunk.endswith(TERM):
+            # Nextion return data
+            if frame[:1] == b"\x88":       # display (re)started and is ready
+                log("Display ready, sending current values")
+                if svxlink_active():
+                    display.page(cfg["page_ready"])
+                display.resend()
+            elif frame[:1] == b"\x1a":
+                log("Display: invalid variable (check the object names)")
+            elif frame[:1] == b"\x00" and len(frame) <= 3:
+                pass                        # startup bytes
+            elif frame[:1] == b"\x65" and len(frame) >= 3:
+                code = frame[2]             # touch event with "send component ID": component id
+                if code in cfg["buttons"]:
+                    run_action(cfg["buttons"][code], display, cfg)
+            continue
+        # custom data: "prints <code>,2" -> 2 bytes little endian, "printh xx" -> 1 byte
+        code = frame[0]
+        if code in cfg["buttons"]:
+            run_action(cfg["buttons"][code], display, cfg)
+        else:
+            log("Unknown button code %d" % code)
+
+
+def main():
+    global running
+
+    def stop(*_):
+        global running
+        running = False
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+
+    try:
+        cfg = load_config()
+    except FileNotFoundError:
+        log("No config at %s, display not configured" % CONFIG)
+        return 0
+    except (ValueError, KeyError, TypeError) as e:
+        log("Invalid config %s: %s" % (CONFIG, e))
+        return 1
+    if not cfg.get("enabled"):
+        log("Nextion display disabled")
+        return 0
+
+    port = cfg["port"]
+    for _ in range(30):  # USB adapters may need a moment at boot
+        if glob.glob(port):
+            break
+        time.sleep(1)
+    try:
+        serial = Serial(port, cfg["baud"])
+    except OSError as e:
+        log("Cannot open %s: %s" % (port, e))
+        return 1
+    log("Display on %s, %d baud" % (port, cfg["baud"]))
+    display = Display(serial, cfg)
+
+    n = cfg["radio_port"]
+    rules = [
+        (re.compile(r"\bRX_Port%d: The squelch is OPEN" % n), lambda m: display.set("rx", 1)),
+        (re.compile(r"\bRX_Port%d: The squelch is CLOSED" % n), lambda m: display.set("rx", 0)),
+        (re.compile(r"\bTX_Port%d: Turning the transmitter ON" % n), lambda m: display.set("tx", 1)),
+        (re.compile(r"\bTX_Port%d: Turning the transmitter OFF" % n), lambda m: display.set("tx", 0)),
+        (re.compile(r": ([A-Z0-9/\-]+): EchoLink QSO state changed to CONNECTED"),
+         lambda m: display.set("connection", m.group(1) + " connected")),
+        (re.compile(r": ([A-Z0-9/\-]+): EchoLink QSO state changed to DISCONNECTED"),
+         lambda m: display.set("connection", m.group(1) + " disconnected")),
+        (re.compile(r"Talker start on TG #(\d+): (\S+)"),
+         lambda m: display.set("connection", "%s TG %s" % (m.group(2), m.group(1)))),
+        (re.compile(r"SIGTERM received\. Shutting down application"),
+         lambda m: (display.set("rx", 0), display.set("tx", 0))),
+    ]
+
+    tail = LogTail(SVXLINK_LOG)
+    cpu = CpuLoad()
+    svx = svxlink_active()
+    power = power_state()
+    display.set("rx", 0)
+    display.set("tx", 0)
+    display.set("ip", ip_address())
+    display.set("status", cfg["texts"]["started" if svx else "stopped"])
+    if power == "battery":
+        display.set("status", cfg["texts"]["battery"])
+    display.set("power", cfg["texts"]["battery"] if power == "battery" else "AC")
+    if svx:
+        display.page(cfg["page_ready"])
+        display.resend()
+
+    rx_buf = b""
+    last_rx = 0.0
+    next_sec = next_5s = time.time()
+    next_min = time.time() + 60
+    while running:
+        r, _, _ = select.select([serial.fd], [], [], 0.1)
+        now = time.time()
+        if r:
+            data = serial.read()
+            if data:
+                rx_buf += data
+                last_rx = now
+        if rx_buf and now - last_rx > 0.08:
+            parse_input(rx_buf, display, cfg)
+            rx_buf = b""
+
+        for line in tail.lines():
+            for rx, action in rules:
+                m = rx.search(line)
+                if m:
+                    action(m)
+
+        if now >= next_sec:
+            next_sec = now + 1
+            display.set("cpu", cpu.percent())
+            if cfg["objects"].get("time"):
+                display.set("time", time.strftime("%H:%M"))
+        if now >= next_5s:
+            next_5s = now + 5
+            active = svxlink_active()
+            if active != svx:
+                svx = active
+                display.set("status", cfg["texts"]["started" if svx else "stopped"])
+                if svx:
+                    display.page(cfg["page_ready"])
+                    display.resend()
+            p = power_state()
+            if p != power:
+                if p == "battery" or power == "battery":
+                    display.set("status", cfg["texts"]["battery" if p == "battery" else "mains"])
+                power = p
+                display.set("power", cfg["texts"]["battery"] if p == "battery" else "AC")
+            t = cpu_temp()
+            if t is not None:
+                display.set("temp", t)
+        if now >= next_min:
+            next_min = now + 60
+            display.set("ip", ip_address())
+
+    if system_stopping():
+        log("System shutdown")
+        display.set("status", cfg["texts"]["shutdown"])
+        display.page(cfg["page_shutdown"])
+        time.sleep(0.3)
+    serial.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

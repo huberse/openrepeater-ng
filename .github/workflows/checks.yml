@@ -25,4 +25,4 @@ jobs:
           done
 
       - name: Python scripts
-        run: python3 -m py_compile install/scripts/orp_powermon
+        run: python3 -m py_compile install/scripts/orp_powermon install/scripts/orp_nextion

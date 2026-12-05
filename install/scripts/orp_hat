@@ -8,6 +8,9 @@
 #   orp_hat get                 -> prints: none | usvxcard  (+ " pending" if reboot needed)
 #   orp_hat set none|usvxcard   -> rewrites the managed block in config.txt
 #   orp_hat init                -> (boot service) apply mixer defaults if pending
+#   orp_hat uart get            -> prints: on | off  (GPIO UART for a display, e.g. Nextion)
+#   orp_hat uart set on|off     -> GPIO 14/15 as /dev/serial0 = ttyAMA0 (PL011), Bluetooth
+#                                  off, no serial console. Needs a reboot.
 #
 # Boards:
 #   usvxcard  F5SWB/F8ASB µSvxCard. WM8960 codec on I2C 0x1a + I2S, the same
@@ -25,6 +28,11 @@ BEGIN="# >>> OpenRepeater audio board (managed by the web UI, do not edit) >>>"
 END="# <<< OpenRepeater audio board <<<"
 AUDIO_OFF="#dtparam=audio=on # disabled by OpenRepeater audio board"
 
+CMDLINE="${ORP_HAT_CMDLINE:-$(dirname "$CFG")/cmdline.txt}"
+UART_BEGIN="# >>> OpenRepeater serial port (managed by the web UI, do not edit) >>>"
+UART_END="# <<< OpenRepeater serial port <<<"
+UART_CONSOLE_FLAG="$STATE_DIR/uart-console-removed"
+
 # ALSA card id of the µSvxCard (same name as the original seeed driver, so
 # existing asound.state files and documentation keep working)
 USVX_ALSANAME="seeed-2mic-voicecard"
@@ -39,9 +47,9 @@ current_board() {
 }
 
 remove_block() {
-	local tmp
+	local tmp b="${1:-$BEGIN}" e="${2:-$END}"
 	tmp="$(mktemp)"
-	awk -v b="$BEGIN" -v e="$END" '
+	awk -v b="$b" -v e="$e" '
 		$0 == b { skip = 1; next }
 		$0 == e { skip = 0; next }
 		!skip { lines[++n] = $0 }
@@ -81,6 +89,41 @@ set_board() {
 		echo usvxcard > "$PENDING"
 	else
 		rm -f "$PENDING"
+	fi
+	echo "OK"
+}
+
+uart_get() {
+	if grep -qF "$UART_BEGIN" "$CFG"; then echo on; else echo off; fi
+}
+
+uart_set() {
+	case "$1" in on|off) ;; *) echo "INVALID OPTION"; exit 1;; esac
+	[ -f "$CFG" ] || { echo "CONFIG NOT FOUND"; exit 1; }
+	cp -p "$CFG" "$CFG.orp-bak"
+	remove_block "$UART_BEGIN" "$UART_END"
+	if [ "$1" = "on" ]; then
+		{
+			echo ""
+			echo "$UART_BEGIN"
+			echo "[all]"
+			echo "enable_uart=1"
+			echo "dtoverlay=disable-bt"
+			echo "$UART_END"
+		} >> "$CFG"
+		# The serial console would talk to the display
+		if [ -f "$CMDLINE" ] && grep -qE '(^| )console=(serial0|ttyAMA0|ttyS0),[0-9]+ ?' "$CMDLINE"; then
+			cp -p "$CMDLINE" "$CMDLINE.orp-bak"
+			sed -i -E 's/(^| )console=(serial0|ttyAMA0|ttyS0),[0-9]+( |$)/\1/' "$CMDLINE"
+			mkdir -p "$STATE_DIR"; touch "$UART_CONSOLE_FLAG"
+		fi
+		systemctl disable --now serial-getty@ttyAMA0.service serial-getty@serial0.service hciuart.service >/dev/null 2>&1 || true
+	else
+		if [ -f "$UART_CONSOLE_FLAG" ] && [ -f "$CMDLINE" ] && ! grep -q 'console=serial0' "$CMDLINE"; then
+			sed -i '1s/^/console=serial0,115200 /' "$CMDLINE"
+		fi
+		rm -f "$UART_CONSOLE_FLAG"
+		systemctl enable hciuart.service >/dev/null 2>&1 || true
 	fi
 	echo "OK"
 }
@@ -150,5 +193,11 @@ case "$1" in
 		;;
 	set)  set_board "$2" ;;
 	init) init_board ;;
-	*)    echo "USAGE: orp_hat (get|set none|set usvxcard|init)"; exit 1 ;;
+	uart)
+		if [ "$2" = "get" ]; then uart_get
+		elif [ "$2" = "set" ]; then uart_set "$3"
+		else echo "USAGE: orp_hat uart (get|set on|set off)"; exit 1
+		fi
+		;;
+	*)    echo "USAGE: orp_hat (get|set none|set usvxcard|init|uart get|uart set on|off)"; exit 1 ;;
 esac

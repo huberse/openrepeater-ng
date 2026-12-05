@@ -31,6 +31,10 @@ The result is a ready-to-flash SD card image (`.img.xz`).
   input and switches GPIO outputs (level or pulse) on battery and back on mains, e.g. to put
   the TX radio on a low power channel. State on the dashboard, webhook for Node-RED, hook
   scripts, test buttons.
+- **Nextion display**: RX/TX lamps, status, last EchoLink/reflector connection, CPU load,
+  IP, temperature, power state and time on a Nextion touch display (GPIO UART, e.g. the
+  µSvxCard display connector, or USB serial). Touch buttons can refresh, shut down, reboot or
+  start/stop SVXLink. Object names, page names and texts are set in the UI.
 - **GPIO through libgpiod**: header pins 0-53 are configured as `PTT_TYPE=GPIOD` /
   `SQL_DET=GPIOD`. The old sysfs interface does not work with current Pi kernels.
 - **Security fixes**: shell arguments to the root helper are escaped and whitelisted, the
@@ -113,6 +117,23 @@ saved if every line is valid.
   (argument `battery` or `ac`, run as user `svxlink`).
 - **Test**: "Simulate battery/AC" switches without pulling the plug.
 
+### Nextion display
+
+*Nextion Display* in the menu (service `orp-nextion`):
+
+1. Choose the serial port (GPIO UART = `/dev/serial0` on GPIO 14/15, or a USB adapter) and
+   the baud rate of the HMI (default 9600).
+2. Enter the object of each value, e.g. `brx.val`, `tstatus.txt` (defaults match the HMI of
+   HB9AC). Objects on another page than the current one must be *global* in the Nextion
+   editor and written as `Page.object.txt`.
+3. Touch buttons send a code with `prints <code>,2` (or `printh <hex>`), the code is mapped
+   to an action. Defaults: 42 = refresh, 99 = shut down.
+4. *Save & Apply*. For the GPIO UART, ORP switches Bluetooth and the serial console off
+   (`enable_uart=1`, `dtoverlay=disable-bt`, `console=serial0` removed) and asks for one reboot.
+
+"Page when ready" is sent as soon as SVXLink runs, "page at power off" at the end of a
+shutdown. With these, the boot and shutdown timers in the HMI are no longer needed.
+
 ## Building the image
 
 On GitHub, run the **Build Raspberry Pi image** workflow (Actions tab), push a commit
@@ -141,7 +162,7 @@ after the Lite stages:
 | `01-svxlink` | builds SVXLink from source, keeps only the runtime libraries |
 | `02-sounds` | OpenRepeater voice prompts |
 | `03-webui` | installs this web UI, database defaults (one USB sound card port), nginx (HTTPS), PHP, sudo rule for `orp_helper` |
-| `04-system` | first-boot service (TLS certificate), audio board mixer init, power monitor, ALSA card order, log rotation, journal size, motd |
+| `04-system` | first-boot service (TLS certificate), audio board mixer init, power monitor, Nextion display, ALSA card order, log rotation, journal size, motd |
 
 ## Development
 

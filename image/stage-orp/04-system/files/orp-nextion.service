@@ -1,0 +1,18 @@
+[Unit]
+Description=OpenRepeater Nextion display
+After=local-fs.target
+# stop after SVXLink at shutdown, so the display can show the "safe" page last
+Before=svxlink.service
+
+[Service]
+Type=simple
+User=svxlink
+Group=svxlink
+SupplementaryGroups=dialout adm
+ExecStart=/usr/sbin/orp_nextion
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target

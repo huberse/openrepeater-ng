@@ -57,7 +57,7 @@ function display_help {
 	echo ""
 	echo "USAGE: orp_helper [service] [option]"
 	echo "[service] options:"
-	echo "svxlink|system|info|www|audio|set_mixer|alsa|hat|powermon|network|pty|gps|docker"
+	echo "svxlink|system|info|www|audio|set_mixer|alsa|hat|uart|nextion|powermon|network|pty|gps|docker"
 	echo "drivers"
 }
 
@@ -403,6 +403,20 @@ while :; do
 			elif [ "$2" == "restore" ]; then alsamixer_restore "$3"
 			elif [ "$2" == "store" ]; then alsamixer_store
 			else echo "INVALID OPTION"; echo "USAGE: orp_helper alsa (backup|restore|store) [path]"
+			fi
+			exit;;
+        nextion)
+			# Nextion display service, see /usr/sbin/orp_nextion
+			if [ "$2" == "status" ]; then systemctl is-active orp-nextion
+			elif [[ "$2" =~ ^(restart|stop)$ ]]; then systemctl "$2" orp-nextion && echo OK
+			else echo "INVALID OPTION"; echo "USAGE: orp_helper nextion (restart|stop|status)"
+			fi
+			exit;;
+        uart)
+			# GPIO UART (GPIO 14/15) for a display, see /usr/sbin/orp_hat
+			if [ "$2" == "get" ]; then /usr/sbin/orp_hat uart get
+			elif [ "$2" == "set" ] && [[ "$3" =~ ^(on|off)$ ]]; then /usr/sbin/orp_hat uart set "$3"
+			else echo "INVALID OPTION"; echo "USAGE: orp_helper uart (get|set on|set off)"
 			fi
 			exit;;
         powermon)

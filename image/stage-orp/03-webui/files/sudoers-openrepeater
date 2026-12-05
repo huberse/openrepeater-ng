@@ -1,2 +1,4 @@
 # OpenRepeater: the web UI may run the root-owned helper script (and nothing else)
 www-data ALL=(root) NOPASSWD: /usr/sbin/orp_helper
+# Nextion display buttons (service orp-nextion runs as svxlink): only these actions
+svxlink ALL=(root) NOPASSWD: /usr/sbin/orp_helper system stop, /usr/sbin/orp_helper system restart, /usr/sbin/orp_helper svxlink start, /usr/sbin/orp_helper svxlink stop, /usr/sbin/orp_helper svxlink restart

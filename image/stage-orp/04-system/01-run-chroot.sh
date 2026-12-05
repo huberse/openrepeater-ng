@@ -1,5 +1,5 @@
 #!/bin/bash -e
-systemctl enable orp-firstboot.service orp-hat-init.service orp-powermon.service
+systemctl enable orp-firstboot.service orp-hat-init.service orp-powermon.service orp-nextion.service
 
 # The image ships with a known default password: force a change at first login
 if id "${FIRST_USER_NAME:-orp}" >/dev/null 2>&1; then

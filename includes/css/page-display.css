@@ -1,0 +1,6 @@
+.nx-label { display: inline-block; font-size: 13px; padding: 6px 10px; margin-right: 6px; }
+.nx-alert { margin: 10px 0 0 0; }
+.nx-buttons .nb-code { width: 90px; }
+.nx-objects td { vertical-align: middle !important; }
+.nx-objects .nx-object { max-width: 260px; font-family: monospace; }
+#nxSave, #nxReboot, #nxUartOff { margin-top: 10px; }

@@ -133,6 +133,7 @@ function _($input) {
                   <li><a class="navLink" href="/ports.php"><i class="fa fa-sitemap"></i> <?=_('Interface')?> </a></li>
                   <li><a class="navLink" href="/audio.php"><i class="fa fa-sliders"></i> <?=_('Audio Levels')?> </a></li>
                   <li><a class="navLink" href="/power.php"><i class="fa fa-battery-three-quarters"></i> <?=_('Power / Emergency')?> </a></li>
+                  <li><a class="navLink" href="/display.php"><i class="fa fa-desktop"></i> <?=_('Nextion Display')?> </a></li>
                   <li><a class="navLink" href="/log.php"><i class="fa fa-edit"></i> <?=_('Log & Files')?> </a></li>
                   <li><a class="navLink" href="/custom_config.php"><i class="fa fa-file-code-o"></i> <?=_('Custom Config')?> </a></li>
                   <li><a class="navLink" href="/macros.php"><i class="fa fa-play-circle"></i> <?=_('Macros')?> </a></li>
