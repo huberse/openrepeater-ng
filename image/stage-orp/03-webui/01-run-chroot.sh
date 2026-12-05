@@ -29,6 +29,8 @@ VERSION="$(cat /etc/openrepeater-version)"
 sqlite3 "$DB" <<SQL
 UPDATE settings SET value='' WHERE keyID='callSign';
 UPDATE modules SET moduleEnabled='0', moduleOptions='' WHERE svxlinkName='EchoLink';
+-- modules that are not shipped (unfinished, in modules/_WIP) must not be enabled
+UPDATE modules SET moduleEnabled='0' WHERE svxlinkName NOT IN ('Help', 'Parrot', 'EchoLink');
 UPDATE version_info SET version_num='NG ${VERSION}', svxlink_release='$(cat /etc/svxlink-release)';
 -- one port for a USB sound card (CM108 style): audio on card 1, PTT/COS via hidraw
 DELETE FROM ports;

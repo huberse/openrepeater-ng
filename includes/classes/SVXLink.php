@@ -54,6 +54,9 @@ class SVXLink {
 		$this->modulesListArray = array();
 		foreach($this->modulesArray as $cur_mod) {
 			if ($cur_mod['moduleEnabled']==1) {
+				// Enabled in the database but not installed (e.g. unfinished modules in
+				// modules/_WIP): SVXLink would fail to load it, so leave it out.
+				if (!is_dir($this->web_path . 'modules/' . $cur_mod['svxlinkName'])) { continue; }
 				$module_config_array = array();
 
 				// Add Module name to array to output list in logic section
@@ -91,10 +94,19 @@ class SVXLink {
 	# Build Global Section
 	###############################################
 
+	public static function module_path() {
+		$found = glob('/usr/lib/{*/,}svxlink/ModuleHelp.so', GLOB_BRACE) ?: [];
+		return $found ? dirname($found[0]) : null;
+	}
+
 	public function build_global() {
 		$logicsList = implode(",", $this->logics); // Convert array to CSV.
 
-		$global_array['MODULE_PATH'] = '/usr/lib/arm-linux-gnueabihf/svxlink';
+		// Where SVXLink installed its modules depends on the architecture
+		// (/usr/lib/aarch64-linux-gnu/svxlink on 64-bit Raspberry Pi OS). Without
+		// MODULE_PATH SVXLink uses its compiled-in default.
+		$modulePath = self::module_path();
+		if ($modulePath) { $global_array['MODULE_PATH'] = $modulePath; }
 		$global_array['LOGICS'] = $logicsList;
 		$global_array['CFG_DIR'] = 'svxlink.d';
 		$global_array['TIMESTAMP_FORMAT'] = '"%c"';

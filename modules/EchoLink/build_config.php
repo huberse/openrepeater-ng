@@ -6,7 +6,18 @@
 */
 
 
-$options = json_decode($cur_mod['moduleOptions']);
+$options = json_decode((string)$cur_mod['moduleOptions']) ?: new stdClass();
+// Defaults for settings that were never saved (module enabled before its settings page)
+foreach ([
+	'timeout' => '60', 'server' => 'servers.echolink.org', 'callSign' => '', 'default_lang' => 'en_US',
+	'password' => '', 'sysop' => '', 'location' => '', 'max_qsos' => '10', 'connections' => '4',
+	'idle_timeout' => '300', 'description' => '', 'auto_connect_id' => '', 'auto_connect_time' => '',
+	'proxy_server' => '', 'proxy_port' => '', 'proxy_password' => '',
+] as $optKey => $optDefault) {
+	if (!isset($options->$optKey) || (string)$options->$optKey === '') {
+		if ($optDefault !== '' || !isset($options->$optKey)) { $options->$optKey = $optDefault; }
+	}
+}
 
 // Add Linebreaks into Description
 $echolink_clean_desc = preg_replace('/\r\n?/', "\\n", trim($options->description));
