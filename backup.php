@@ -67,7 +67,7 @@ $BackupRestore = new BackupRestore();
         </div>
         <!-- /page content -->
 
-<? ######################################################################### ?>
+<?php ######################################################################### ?>
 
 <script id="backupRowTemplate" type = "text/template">
     <tr id="backupRow%%INDEX%%" class="backupRow" data-backup-number="%%INDEX%%" data-backup-file="%%FILENAME%%" data-file-size="%%RAWSIZE%%">

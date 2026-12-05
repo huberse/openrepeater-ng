@@ -1,23 +1,6 @@
-.scrollTerms {
-	height:200px;
-	width:100%;
-	border:1px solid #ccc;
-	padding: 15px;
-	box-sizing: border-box;
-	overflow-x:auto;
-	margin-bottom: 5px;
-	background-color: #F7F7F7;
-}
-
-/* .wizard_horizontal ul.wizard_steps li a.selected:before, .step_no { */
-
-
-ul.wizard_steps a.selected:before, a.selected .step_no {
-	background: #006838!important;
-	color: #ffffff!important;
-}
-
-ul.wizard_steps {
-	margin-left: -21px!important;
-	margin-bottom: 40px!important;
-}
+.setup-step { display: inline-block; width: 26px; height: 26px; line-height: 26px; border-radius: 13px; background: #1abb9c; color: #fff; text-align: center; margin-right: 6px; font-size: 14px; }
+#setupForm h4 { margin-top: 26px; }
+.setup-call { text-transform: uppercase; font-size: 18px; letter-spacing: 1px; }
+.setup-terms { max-height: 220px; overflow-y: auto; border: 1px solid #ddd; background: #fafafa; padding: 10px 14px; font-size: 12px; margin-bottom: 8px; }
+#setupSave { margin-top: 18px; }
+#setupDone .btn { margin-top: 6px; }

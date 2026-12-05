@@ -66,7 +66,7 @@ $courtesyToneAudio = $AudioFiles->get_audio_filesJSON('courtesy_tones');
         </div>
         <!-- /page content -->
 
-<? ######################################################################### ?>
+<?php ######################################################################### ?>
 
 <script id="courtesyRowTemplate" type = "text/template">
 	<tr id="clip%%INDEX%%" data-row-name="%%FILE_LABEL%%" data-row-file="%%FILE_NAME%%">

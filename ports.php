@@ -249,7 +249,7 @@ $SVXLink = new SVXLink(null, null, null);
 
 
 
-<? ### ROW TEMPLATE ######################################################## ?>
+<?php ### ROW TEMPLATE ######################################################## ?>
 <script id="rowTemplateAnalog" type = "text/template">
   <div id="portNum%%currPortNum%%" class="panel portSection">
     <a class="panel-heading collapsed" role="tab" id="accordionHeading%%currPortNum%%" data-toggle="collapse" data-parent="#accordion" href="#accordionCollapse%%currPortNum%%" aria-expanded="false" aria-controls="accordionCollapse%%currPortNum%%">
@@ -776,7 +776,7 @@ $SVXLink = new SVXLink(null, null, null);
     </div>
   </div>
 </script>
-<? ######################################################################### ?>
+<?php ######################################################################### ?>
 
 <script id="advFieldsTemplate" type = "text/template">
 	<div>

@@ -286,7 +286,7 @@ $idOnlyAfterTxSec = isset($settings['ID_Only_After_TX_Sec']) ? $settings['ID_Onl
         </div>
         <!-- /page content -->
 
-<? ######################################################################### ?>
+<?php ######################################################################### ?>
 
 <script id="idRowTemplate" type = "text/template">
 	<tr id="clip%%INDEX%%" data-row-name="%%FILE_LABEL%%" data-row-file="%%FILE_NAME%%">

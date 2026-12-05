@@ -95,8 +95,8 @@ $moduleList = $ModulesClass->getModulesJSON();
                     <div class="accordion" id="accordion" role="tablist" aria-multiselectable="false">
 
 
-<? ################################################################################ ?>
-<? # FORCE ID SECTION ?>
+<?php ################################################################################ ?>
+<?php # FORCE ID SECTION ?>
 
                       <div class="panel">
                         <a class="panel-heading" role="tab" data-parent="#accordion" href="#collapse1" aria-expanded="false" aria-controls="collapse1">
@@ -107,8 +107,8 @@ $moduleList = $ModulesClass->getModulesJSON();
                         </a>
                       </div>
 
-<? ################################################################################ ?>
-<? # REMOTE DTMF DISABLE SECTION ?>
+<?php ################################################################################ ?>
+<?php # REMOTE DTMF DISABLE SECTION ?>
 
 					  <?php $tempDisableCode = '1234'; ?>
 					  <?php if(isset($tempDisableCode)) { ?>
@@ -148,8 +148,8 @@ $moduleList = $ModulesClass->getModulesJSON();
                       </div>
 					  <?php } ?>
 
-<? ################################################################################ ?>
-<? # MACROS SECTION ?>
+<?php ################################################################################ ?>
+<?php # MACROS SECTION ?>
 
 					  <?php if(isset($macroList)) { ?>
                       <div class="panel">
@@ -198,8 +198,8 @@ echo '</pre>';
 
 
 
-<? ################################################################################ ?>
-<? # HELP MODULE SECTION ?>
+<?php ################################################################################ ?>
+<?php # HELP MODULE SECTION ?>
 
 					  <?php
 					  # HELP MODULE
@@ -260,8 +260,8 @@ echo '</pre>';
 						}
 					  ?>
 
-<? ################################################################################ ?>
-<? # LOOP THROUGH MODULE SECTIONS ?>
+<?php ################################################################################ ?>
+<?php # LOOP THROUGH MODULE SECTIONS ?>
 
 					  <?php
 					  $moduleList = json_decode($moduleList, true);
@@ -335,7 +335,7 @@ echo '</pre>';
 ?>
 
 
-<? ################################################################################ ?>
+<?php ################################################################################ ?>
 
 
                     </div>

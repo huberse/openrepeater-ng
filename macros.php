@@ -76,7 +76,7 @@ $macroList = $Database->get_macros();
         </div>
         <!-- /page content -->
 
-<? ######################################################################### ?>
+<?php ######################################################################### ?>
 
 <script id="macroRowTemplate" type = "text/template">
     <tr id="macroRow%%MACRO%%" class="macroRow" data-macro-number="%%MACRO%%">

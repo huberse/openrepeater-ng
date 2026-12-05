@@ -62,7 +62,7 @@ $moduleList = $ModulesClass->getModulesJSON();
 					<div id="moduleList"></div>
 					<div id="moduleListSort"></div>
 
-					<? ### ROW TEMPLATE ######################################################## ?>
+					<?php ### ROW TEMPLATE ######################################################## ?>
 					<div id="rowTemplate" class="moduleRow" data-module-id="" data-svxlink-id="" data-svxlink-name="" style="display:none;">
 						<span class="largeDigit">++</span>
 					
@@ -86,7 +86,7 @@ $moduleList = $ModulesClass->getModulesJSON();
 						<div class="clearfix"></div>
 			
 					</div>
-					<? ######################################################################### ?>
+					<?php ######################################################################### ?>
 
                   </div>
                 </div>
