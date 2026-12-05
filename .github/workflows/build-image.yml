@@ -17,6 +17,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   image:
     if: github.event_name != 'push' || github.ref_type == 'tag' || contains(github.event.head_commit.message, '[build image]')
@@ -57,10 +61,51 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-      - name: Attach image to release
+      - name: Prepare release
+        if: github.ref_type == 'tag'
+        env:
+          SVXLINK_VERSION: ${{ inputs.svxlink_version || '26.05.2' }}
+        run: |
+          cd image/deploy
+          image="$(ls *.img.xz | head -n1)"
+          sha256sum *.img.xz > SHA256SUMS
+          cd "$GITHUB_WORKSPACE"
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            note="> **Pre-release** for testing. Not every feature is tested on hardware yet."
+          else
+            note=""
+          fi
+          prev="$(git describe --tags --abbrev=0 --match 'v*' "${GITHUB_REF_NAME}^" 2>/dev/null || true)"
+          {
+            sed -e "s|@VERSION@|$GITHUB_REF_NAME|g" -e "s|@SVXLINK@|$SVXLINK_VERSION|g" \
+                -e "s|@IMAGE@|$image|g" -e "s|@PRERELEASE_NOTE@|$note|g" .github/release-template.md
+            echo
+            if [ -n "$prev" ]; then
+              echo "## Changes since $prev"
+              echo
+              git log --no-merges --reverse --pretty='- %s (%h)' "$prev..$GITHUB_REF_NAME" \
+                | sed 's/ *\[build image\]//g'
+              echo
+              echo "Full diff: https://github.com/$GITHUB_REPOSITORY/compare/$prev...$GITHUB_REF_NAME"
+            fi
+            echo
+            echo "## SHA256"
+            echo
+            echo '```'
+            cat image/deploy/SHA256SUMS
+            echo '```'
+          } > release-notes.md
+          cat release-notes.md
+
+      - name: Publish release
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v3
         with:
-          files: image/deploy/*.img.xz
-          generate_release_notes: true
+          name: OpenRepeater NG ${{ github.ref_name }}
+          body_path: release-notes.md
+          files: |
+            image/deploy/*.img.xz
+            image/deploy/SHA256SUMS
           prerelease: ${{ contains(github.ref_name, '-') }}
+          make_latest: ${{ !contains(github.ref_name, '-') }}
+          fail_on_unmatched_files: true

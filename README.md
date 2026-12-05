@@ -50,7 +50,8 @@ The result is a ready-to-flash SD card image (`.img.xz`).
    time zone) should apply. This is not yet tested on hardware.
 3. Connect the USB sound card, boot, open `https://openrepeater.local/` (or the IP address).
    The browser warns about the self-signed certificate; accept it.
-4. Log in with **admin / openrepeater**, run the setup wizard, then change the password.
+4. Log in with **admin / openrepeater**. The first setup asks for the callsign, a new
+   password and the audio board.
 
 SSH (if not configured in Imager): user `orp`, password `openrepeater`. Every login shows
 a warning until you change it with `passwd`.
@@ -138,8 +139,20 @@ shutdown. With these, the boot and shutdown timers in the HMI are no longer need
 
 On GitHub, run the **Build Raspberry Pi image** workflow (Actions tab), push a commit
 to `main` or an `ng/…` branch with `[build image]` in the commit message (image as workflow
-artifact), or push a tag `v*` to create a release with the image attached. It runs on a native arm64 runner and
-takes about 30-60 minutes.
+artifact). It runs on a native arm64 runner and takes about 30-60 minutes.
+
+### Releases
+
+Tag a commit on `main` and push the tag:
+
+```bash
+git tag -a v0.1.0 -m "OpenRepeater NG 0.1.0" && git push origin v0.1.0
+```
+
+The workflow builds the image and publishes a GitHub release with the image, `SHA256SUMS`
+and notes made from [`.github/release-template.md`](.github/release-template.md) plus the
+commits since the previous tag. A tag with a `-` (e.g. `v0.2.0-beta1`) becomes a
+pre-release; a tag without one becomes the latest release.
 
 Locally (Linux with Docker, about 15 GB free disk space; arm64 hosts are much faster):
 
