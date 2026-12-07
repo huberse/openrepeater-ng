@@ -176,5 +176,10 @@ function system_stats() {
 	$power = json_decode((string)@file_get_contents((getenv('ORP_POWERMON_RUN') ?: '/run/orp-powermon') . '/state.json'), true);
 	$stats['power'] = is_array($power) ? ['state' => $power['state'] ?? null, 'since' => $power['since'] ?? null, 'test' => !empty($power['test'])] : null;
 
+	// RSSI meter, written by orp_rssi (only when it is running and has a value)
+	$rssi = json_decode((string)@file_get_contents((getenv('ORP_RSSI_RUN') ?: '/run/orp-rssi') . '/state.json'), true);
+	$stats['rssi'] = (is_array($rssi) && isset($rssi['raw']) && time() - (int)($rssi['updated'] ?? 0) < 10)
+		? ['raw' => $rssi['raw'], 'dbm' => $rssi['dbm'] ?? null] : null;
+
 	return $stats;
 }

@@ -1,0 +1,9 @@
+.rssi-live { font-size: 16px; }
+.rssi-badge { display: inline-block; font-size: 26px; padding: 8px 18px; border-radius: 4px; color: #fff; background: #3498db; margin-right: 18px; }
+.rssi-badge.rssi-uncal { background: #95a5a6; }
+.rssi-detail { display: inline-block; vertical-align: middle; color: #555; }
+.rssi-detail span { margin-right: 14px; }
+.rs-small { width: 100px !important; display: inline-block; }
+.rssi-cal input { width: 120px; }
+.rssi-cal td { vertical-align: middle !important; }
+#rssiSave { margin-bottom: 20px; }

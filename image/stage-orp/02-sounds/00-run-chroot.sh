@@ -16,3 +16,5 @@ ln -sf "$D/MetarInfo/hours.wav" "$D/Default/hours.wav"
 ln -sf "$D/MetarInfo/hour.wav" "$D/Default/hour.wav"
 ln -sf "$D/Default/Hz.wav" "$D/Core/hz.wav"
 ln -sf "$D/Core/repeater.wav" "$D/Default/repeater.wav"
+# "minus" for negative numbers (playNumber), used by the RSSI signal report
+ln -sf "$D/MetarInfo/minus.wav" "$D/Default/minus.wav"

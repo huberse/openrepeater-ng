@@ -35,6 +35,11 @@ The result is a ready-to-flash SD card image (`.img.xz`).
   IP, temperature, power state and time on a Nextion touch display (GPIO UART, e.g. the
   µSvxCard display connector, or USB serial). Touch buttons can refresh, shut down, reboot or
   start/stop SVXLink. Object names, page names and texts are set in the UI.
+- **Signal report (RSSI)**: reads the RSSI output of the receiver (e.g. Motorola GM950)
+  through an ADC (ADS1115/ADS1015 on I2C, or any IIO ADC). A DTMF command announces the
+  signal strength in dBm and/or S units. The value is measured while the DTMF digits come in,
+  not after the squelch has closed, and every report is stored. Raw values are converted with
+  a calibration table that you fill with your own measurements.
 - **GPIO through libgpiod**: header pins 0-53 are configured as `PTT_TYPE=GPIOD` /
   `SQL_DET=GPIOD`. The old sysfs interface does not work with current Pi kernels.
 - **Security fixes**: shell arguments to the root helper are escaped and whitelisted, the
@@ -134,6 +139,31 @@ saved if every line is valid.
 
 "Page when ready" is sent as soon as SVXLink runs, "page at power off" at the end of a
 shutdown. With these, the boot and shutdown timers in the HMI are no longer needed.
+
+### Signal report (RSSI)
+
+*Signal Report (RSSI)* in the menu (service `orp-rssi`):
+
+1. **ADC**: ADS1115 or ADS1015 on I2C (bus 1, address 0x48-0x4B, input AIN0-AIN3, measuring
+   range), or *File* for an ADC with a kernel driver, e.g. `dtoverlay=mcp3008` and
+   `/sys/bus/iio/devices/iio:device0/in_voltage0_raw`. I2C is switched on in the image. The
+   input voltage must stay between GND and the ADC supply (3.3 V): use a voltage divider if
+   the RSSI output of the radio goes higher.
+2. **Calibration**: feed a known level into the receiver (signal generator, attenuator), wait
+   until the live value is stable, press *Add current value* and enter the level in dBm.
+   Repeat for several levels. Between the points the value is interpolated linearly; outside
+   of them the first or last point is used. Falling RSSI voltages work as well. The table is
+   part of backups.
+3. **DTMF signal report**: command (default `47`, i.e. `47#`; with a module active `*47#`)
+   and the announcement: dBm ("minus 87 dBm"), S units ("S 7", "S 9 and 20 dB", reference
+   S9 = -93 dBm above 30 MHz) or both. Without a calibration table the raw value is announced.
+
+SVXLink executes a DTMF command only after the squelch has closed, when the RSSI no longer
+shows the user's signal. So `events.d/local/Logic.tcl` reads the current value
+(`/run/orp-rssi/current`, refreshed 10 times a second) for every DTMF digit and announces the
+median of these samples. Each report goes to the SVXLink log and to
+`/var/lib/orp-rssi/reports.log` (time, raw value, dBm, number of samples, command), which the
+page shows. The live value is also on the dashboard.
 
 ## Building the image
 

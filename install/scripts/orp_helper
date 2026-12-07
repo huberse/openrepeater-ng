@@ -57,7 +57,7 @@ function display_help {
 	echo ""
 	echo "USAGE: orp_helper [service] [option]"
 	echo "[service] options:"
-	echo "svxlink|system|info|www|audio|set_mixer|alsa|hat|uart|nextion|powermon|network|pty|gps|docker"
+	echo "svxlink|system|info|www|audio|set_mixer|alsa|hat|uart|nextion|powermon|rssi|network|pty|gps|docker"
 	echo "drivers"
 }
 
@@ -428,6 +428,14 @@ while :; do
 				if [ "$3" == "off" ]; then rm -f /run/orp-powermon/override; else echo "$3" > /run/orp-powermon/override; fi
 				echo OK
 			else echo "INVALID OPTION"; echo "USAGE: orp_helper powermon (restart|stop|status|test battery|test ac|test off)"
+			fi
+			exit;;
+        rssi)
+			# RSSI meter / signal report, see /usr/sbin/orp_rssi
+			if [[ "$2" =~ ^(restart|stop|status)$ ]]; then
+				if [ "$2" == "status" ]; then systemctl is-active orp-rssi; else systemctl "$2" orp-rssi && echo OK; fi
+			elif [ "$2" == "read" ]; then sudo -u svxlink /usr/sbin/orp_rssi read
+			else echo "INVALID OPTION"; echo "USAGE: orp_helper rssi (restart|stop|status|read)"
 			fi
 			exit;;
         hat)

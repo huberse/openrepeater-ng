@@ -1,0 +1,319 @@
+#!/usr/bin/python3
+"""
+OpenRepeater RSSI meter (signal report)
+
+Reads the RSSI output of the receiver (e.g. Motorola GM950) through an ADC and
+converts the raw value to dBm with a calibration table.
+
+  /run/orp-rssi/current      "<epoch> <raw> <dbm>" (dbm "nan" without a table),
+                             rewritten about 10 times per second. SVXLink reads it
+                             while DTMF digits come in (events.d/local/Logic.tcl),
+                             so the value is measured while the user still transmits,
+                             not after the squelch has closed.
+  /run/orp-rssi/state.json   state for the web UI and the dashboard
+  /var/lib/orp-rssi/reports.log  one line per signal report, written by SVXLink:
+                             "<epoch> <raw> <dbm> <samples> <command>"
+
+Config: /etc/openrepeater/rssi.json (written by the web UI)
+
+ADC sources:
+  ads1115 / ads1015  TI ADC on I2C (default bus 1, address 0x48), single ended AINx
+  file               any file that contains a number, e.g. an IIO ADC with a kernel
+                     driver: /sys/bus/iio/devices/iio:device0/in_voltage0_raw
+
+Command line: orp_rssi read    one reading (raw, volts, dBm) and exit
+"""
+
+import fcntl
+import json
+import math
+import os
+import signal
+import sys
+import time
+
+CONFIG = os.environ.get("ORP_RSSI_CONFIG", "/etc/openrepeater/rssi.json")
+RUN_DIR = os.environ.get("ORP_RSSI_RUN", "/run/orp-rssi")
+STATE_DIR = os.environ.get("ORP_RSSI_STATE", "/var/lib/orp-rssi")
+CURRENT_FILE = os.path.join(RUN_DIR, "current")
+STATE_FILE = os.path.join(RUN_DIR, "state.json")
+REPORTS_FILE = os.path.join(STATE_DIR, "reports.log")
+POLL = 0.1
+MAX_REPORTS = 500
+
+running = True
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+# --------------------------------------------------------------------------
+# ADC sources
+# --------------------------------------------------------------------------
+
+class ADS1x15:
+    """ADS1115 (16 bit) / ADS1015 (12 bit) in continuous mode, raw I2C access."""
+    I2C_SLAVE = 0x0703
+    PGA = {6.144: 0, 4.096: 1, 2.048: 2, 1.024: 3, 0.512: 4, 0.256: 5}
+
+    def __init__(self, cfg, bits16):
+        self.bits16 = bits16
+        self.fs = float(cfg.get("range", 4.096))
+        if self.fs not in self.PGA:
+            self.fs = 4.096
+        channel = int(cfg.get("channel", 0)) & 3
+        bus = int(cfg.get("i2c_bus", 1))
+        addr = int(str(cfg.get("i2c_address", "0x48")), 0)
+        self.fd = os.open("/dev/i2c-%d" % bus, os.O_RDWR)
+        fcntl.ioctl(self.fd, self.I2C_SLAVE, addr)
+        # OS=0, MUX=1xx (AINx vs GND), PGA, MODE=0 (continuous),
+        # DR=100 (128 SPS on the ADS1115, 1600 SPS on the ADS1015), comparator off
+        config = (0b100 + channel) << 12 | self.PGA[self.fs] << 9 | 0b100 << 5 | 0b11
+        os.write(self.fd, bytes([0x01, config >> 8, config & 0xFF]))
+        os.write(self.fd, bytes([0x00]))  # pointer to the conversion register
+        time.sleep(0.02)
+
+    def read(self):
+        hi, lo = os.read(self.fd, 2)
+        value = (hi << 8) | lo
+        if value & 0x8000:
+            value -= 0x10000
+        if not self.bits16:
+            value >>= 4
+        return value
+
+    def volts(self, raw):
+        return raw * self.fs / (32768.0 if self.bits16 else 2048.0)
+
+    def close(self):
+        os.close(self.fd)
+
+
+class FileSource:
+    """A file with a number in it (IIO sysfs, or a plain file for tests)."""
+
+    def __init__(self, cfg):
+        self.path = str(cfg.get("file", ""))
+        if not self.path:
+            raise ValueError("no file configured")
+        self.scale = None
+        # IIO: in_voltageX_raw has in_voltageX_scale or in_voltage_scale (mV per step) next to it
+        if self.path.endswith("_raw"):
+            base = self.path[:-4]
+            for cand in (base + "_scale", os.path.join(os.path.dirname(self.path), "in_voltage_scale")):
+                try:
+                    with open(cand) as f:
+                        self.scale = float(f.read().strip()) / 1000.0
+                    break
+                except (OSError, ValueError):
+                    pass
+        self.read()  # fail early if the file is missing
+
+    def read(self):
+        with open(self.path) as f:
+            return float(f.read().split()[0])
+
+    def volts(self, raw):
+        return raw * self.scale if self.scale is not None else None
+
+    def close(self):
+        pass
+
+
+def open_source(cfg):
+    src = cfg.get("source", "ads1115")
+    if src == "ads1115":
+        return ADS1x15(cfg, True)
+    if src == "ads1015":
+        return ADS1x15(cfg, False)
+    if src == "file":
+        return FileSource(cfg)
+    raise ValueError("unknown source %r" % src)
+
+
+# --------------------------------------------------------------------------
+# Calibration
+# --------------------------------------------------------------------------
+
+def make_table(points):
+    """Sorted list of (raw, dbm). Points with the same raw value are dropped."""
+    table = {}
+    for p in points or []:
+        try:
+            raw, dbm = float(p["raw"]), float(p["dbm"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if math.isfinite(raw) and math.isfinite(dbm):
+            table[raw] = dbm
+    return sorted(table.items())
+
+
+def to_dbm(table, raw):
+    """Linear interpolation between the calibration points, clamped at both ends.
+    Works for rising and falling RSSI voltages. None without at least 2 points."""
+    if len(table) < 2:
+        return None
+    if raw <= table[0][0]:
+        return table[0][1]
+    if raw >= table[-1][0]:
+        return table[-1][1]
+    for (r0, d0), (r1, d1) in zip(table, table[1:]):
+        if r0 <= raw <= r1:
+            return d0 + (d1 - d0) * (raw - r0) / (r1 - r0)
+    return None
+
+
+# --------------------------------------------------------------------------
+
+def write_atomic(path, text, mode=0o644):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def trim_reports():
+    try:
+        with open(REPORTS_FILE) as f:
+            lines = f.readlines()
+    except OSError:
+        return
+    if len(lines) > MAX_REPORTS:
+        write_atomic(REPORTS_FILE, "".join(lines[-MAX_REPORTS:]), 0o664)
+
+
+def load_config():
+    with open(CONFIG) as f:
+        cfg = json.load(f)
+    cfg["average_ms"] = min(5000, max(0, int(cfg.get("average_ms", 300))))
+    return cfg
+
+
+def fmt(v, digits=1):
+    return "nan" if v is None else ("%.*f" % (digits, v))
+
+
+def cmd_read():
+    cfg = load_config()
+    src = open_source(cfg)
+    try:
+        raw = src.read()
+        volts = src.volts(raw)
+        dbm = to_dbm(make_table(cfg.get("calibration")), raw)
+        print("raw=%s volts=%s dbm=%s" % (fmt(raw, 0 if float(raw).is_integer() else 3),
+                                           fmt(volts, 4), fmt(dbm)))
+    finally:
+        src.close()
+    return 0
+
+
+def main():
+    global running
+    if len(sys.argv) > 1:
+        if sys.argv[1] == "read":
+            try:
+                return cmd_read()
+            except Exception as e:  # noqa: BLE001
+                print("ERROR: %s" % e)
+                return 1
+        print("usage: orp_rssi [read]")
+        return 2
+
+    def stop(*_):
+        global running
+        running = False
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+
+    try:
+        cfg = load_config()
+    except FileNotFoundError:
+        log("No config at %s, RSSI meter not configured" % CONFIG)
+        return 0
+    except (ValueError, KeyError, TypeError) as e:
+        log("Invalid config %s: %s" % (CONFIG, e))
+        return 1
+    os.makedirs(RUN_DIR, exist_ok=True)
+    if not cfg.get("enabled"):
+        log("RSSI meter disabled")
+        for p in (CURRENT_FILE, STATE_FILE):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+        return 0
+
+    table = make_table(cfg.get("calibration"))
+    os.makedirs(STATE_DIR, exist_ok=True)
+    trim_reports()
+
+    src, error, retry_at = None, None, 0
+    samples = []  # (time, raw)
+    last_state, last_trim = 0, time.time()
+    log("Start: source %s, %d calibration points, average %d ms"
+        % (cfg.get("source", "ads1115"), len(table), cfg["average_ms"]))
+
+    while running:
+        now = time.time()
+        if src is None and now >= retry_at:
+            try:
+                src = open_source(cfg)
+                if error:
+                    log("ADC OK again")
+                error = None
+            except Exception as e:  # noqa: BLE001 - keep running, the web UI shows the error
+                if str(e) != error:
+                    log("ADC error: %s" % e)
+                error, retry_at = str(e), now + 5
+
+        if src is not None:
+            try:
+                samples.append((now, src.read()))
+            except Exception as e:  # noqa: BLE001
+                log("ADC read error: %s" % e)
+                error = str(e)
+                src.close()
+                src, retry_at = None, now + 5
+
+        window = cfg["average_ms"] / 1000.0
+        samples = [s for s in samples if now - s[0] <= max(window, POLL)]
+        raw = volts = dbm = None
+        if src is not None and samples:
+            raw = sum(s[1] for s in samples) / len(samples)
+            volts = src.volts(raw)
+            dbm = to_dbm(table, raw)
+            write_atomic(CURRENT_FILE, "%.3f %s %s\n" % (now, fmt(raw, 2), fmt(dbm)))
+        else:
+            try:
+                os.remove(CURRENT_FILE)
+            except OSError:
+                pass
+
+        if now - last_state >= 1:
+            last_state = now
+            write_atomic(STATE_FILE, json.dumps({
+                "enabled": True, "updated": int(now), "error": error,
+                "raw": None if raw is None else round(raw, 2),
+                "volts": None if volts is None else round(volts, 4),
+                "dbm": None if dbm is None else round(dbm, 1),
+                "calibrated": len(table) >= 2,
+            }))
+        if now - last_trim > 3600:
+            last_trim = now
+            trim_reports()
+        time.sleep(POLL)
+
+    if src is not None:
+        src.close()
+    for p in (CURRENT_FILE, STATE_FILE):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

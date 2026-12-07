@@ -75,6 +75,11 @@ class BackupRestore {
 			copy(SVXLinkUserOptions::path(), $this->archive_build_dir . 'useroptions.conf');
 		}
 
+		// RSSI meter settings incl. the measured calibration table
+		if (file_exists(RssiMeter::config_path())) {
+			copy(RssiMeter::config_path(), $this->archive_build_dir . 'rssi.json');
+		}
+
 		// Add build files to archive, including sounds, then package as ORP file
 		$this->build_archive();
 
@@ -220,6 +225,13 @@ class BackupRestore {
 			SVXLinkUserOptions::save(file_get_contents($restore_useroptions));
 		}
 
+		// RSSI meter settings (validated like the web form)
+		$restore_rssi = json_decode((string)@file_get_contents($this->backup_restore_dir . 'rssi.json'), true);
+		if (is_array($restore_rssi)) {
+			list($rssiCfg, $rssiErrors) = RssiMeter::validate($restore_rssi);
+			if (!$rssiErrors && RssiMeter::save($rssiCfg)) { RssiMeter::helper(['restart']); }
+		}
+
 		// Empty affected DB tables and import SQL file to DB.
 		$sql_file = $this->backup_restore_dir . $this->backup_db_file;
 		$this->Database->db_import( $this->db_tables, $sql_file );
@@ -255,6 +267,10 @@ class BackupRestore {
 
 			if ( file_exists($this->archive_build_dir . 'useroptions.conf') ) {
 				$archive->addFile($this->archive_build_dir . 'useroptions.conf', 'useroptions.conf'); // custom SVXLink config
+			}
+
+			if ( file_exists($this->archive_build_dir . 'rssi.json') ) {
+				$archive->addFile($this->archive_build_dir . 'rssi.json', 'rssi.json'); // RSSI calibration
 			}
 
 			$archive->buildFromDirectory($this->orp_sounds_dir); // Sounds

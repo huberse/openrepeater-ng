@@ -57,6 +57,7 @@ class SVXLink_TCL {
 		$proc_content .= $this->proc_short_id();
 		$proc_content .= $this->proc_long_id();
 		$proc_content .= $this->proc_orp_courtesy_tone();
+		$proc_content .= RssiMeter::tcl_procs(); // DTMF signal report (empty when disabled)
 
 		$proc_footer = "\n\t}\n";
 

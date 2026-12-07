@@ -125,6 +125,7 @@ foreach ((array)$Database->get_ports() as $port) {
                     <div class="live-kv"><span><?=_('Uptime')?></span><strong id="sysUptime">–</strong></div>
                     <div class="live-kv"><span><?=_('CPU Temperature')?></span><strong id="sysTemp">–</strong></div>
                     <div class="live-kv"><span><?=_('WiFi Signal')?></span><strong id="sysWifi">–</strong></div>
+                    <div class="live-kv" id="sysRssiRow" style="display:none;"><span><?=_('RX Signal (RSSI)')?></span><strong id="sysRssi">–</strong></div>
                     <div class="live-kv" id="sysPowerRow" style="display:none;"><span><?=_('Power')?></span><strong id="sysPower">–</strong></div>
                     <div class="live-bar-label"><span><?=_('CPU Load')?></span><span id="sysLoadTxt"></span></div>
                     <div class="progress progress-sm"><div id="sysLoad" class="progress-bar progress-bar-success" style="width:0%"></div></div>

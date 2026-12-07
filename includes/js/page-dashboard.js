@@ -140,6 +140,11 @@ function pollStats() {
 		if (s.mem) { setBar('#sysMem', s.mem.used, s.mem.total); }
 		if (s.disk) { setBar('#sysDisk', s.disk.used, s.disk.total); }
 
+		$('#sysRssiRow').toggle(!!(s.rssi && s.rssi.raw !== null));
+		if (s.rssi && s.rssi.raw !== null) {
+			$('#sysRssi').text(s.rssi.dbm !== null ? s.rssi.dbm.toFixed(1) + ' dBm' : 'raw ' + s.rssi.raw);
+		}
+
 		$('#sysPowerRow').toggle(!!(s.power && s.power.state));
 		if (s.power && s.power.state) {
 			var bat = s.power.state === 'battery';
